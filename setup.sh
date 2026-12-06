@@ -5,11 +5,15 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EDL_DIR="${EDL_DIR:-$ROOT/edl}"
+EDL_REF="${EDL_REF:-2ce7cf2}"
 PYTHON="${PYTHON:-python3}"
 
 if [ ! -d "$EDL_DIR/edlclient" ]; then
     echo "Cloning bkerler/edl into $EDL_DIR ..."
-    git clone --depth 1 https://github.com/bkerler/edl.git "$EDL_DIR"
+    git clone https://github.com/bkerler/edl.git "$EDL_DIR"
+fi
+if [ -d "$EDL_DIR/.git" ] && [ -n "$EDL_REF" ]; then
+    git -C "$EDL_DIR" checkout "$EDL_REF"
 fi
 
 "$PYTHON" -m venv "$ROOT/.venv"
