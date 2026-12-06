@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Create a virtualenv with the dependencies of an unmodified bkerler/edl
+# checkout.  The checkout itself is not modified.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+EDL_DIR="${EDL_DIR:-$ROOT/edl}"
+PYTHON="${PYTHON:-python3}"
+
+if [ ! -d "$EDL_DIR/edlclient" ]; then
+    echo "Cloning bkerler/edl into $EDL_DIR ..."
+    git clone --depth 1 https://github.com/bkerler/edl.git "$EDL_DIR"
+fi
+
+"$PYTHON" -m venv "$ROOT/.venv"
+"$ROOT/.venv/bin/pip" install -U pip wheel
+"$ROOT/.venv/bin/pip" install -r "$EDL_DIR/requirements.txt"
+
+cat <<EOF
+
+Ready.
+
+  EDL checkout : $EDL_DIR
+  Python       : $ROOT/.venv/bin/python
+
+Put the three OPPO files in $ROOT/loader, then run:
+
+  $ROOT/.venv/bin/python $ROOT/opd2403.py --edl-dir "$EDL_DIR" doctor
+  $ROOT/.venv/bin/python $ROOT/opd2403.py --edl-dir "$EDL_DIR" backup
+  $ROOT/.venv/bin/python $ROOT/opd2403.py --edl-dir "$EDL_DIR" restore --yes
+EOF

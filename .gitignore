@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# The real loader files and backup images are distributed in the ZIP, not git.
+loader/*
+!loader/README.md
+!loader/.gitkeep
+backup/*
+!backup/README.md
+!backup/.gitkeep
+
+# Scratch / build output
+dist/
+*.zip
+*.log
+log.txt

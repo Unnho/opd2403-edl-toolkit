@@ -1,0 +1,1837 @@
+{
+  "device": "OPD2403",
+  "market_name": "OnePlus Pad 2",
+  "codename": "caihong",
+  "platform": "SM8650 (Pineapple)",
+  "sector_size": 4096,
+  "source_ota": "OPD2403export_11_16.0.3.501EX01_2026012012200238.zip",
+  "gpt_full": {
+    "0": [
+      {
+        "name": "ssd",
+        "start": 6,
+        "sectors": 2
+      },
+      {
+        "name": "persist",
+        "start": 8,
+        "sectors": 8192
+      },
+      {
+        "name": "misc",
+        "start": 8200,
+        "sectors": 256
+      },
+      {
+        "name": "keystore",
+        "start": 8456,
+        "sectors": 128
+      },
+      {
+        "name": "frp",
+        "start": 8584,
+        "sectors": 128
+      },
+      {
+        "name": "vbmeta_system_a",
+        "start": 8712,
+        "sectors": 16
+      },
+      {
+        "name": "vbmeta_system_b",
+        "start": 8728,
+        "sectors": 16
+      },
+      {
+        "name": "vbmeta_vendor_a",
+        "start": 8744,
+        "sectors": 16
+      },
+      {
+        "name": "vbmeta_vendor_b",
+        "start": 8760,
+        "sectors": 16
+      },
+      {
+        "name": "metadata",
+        "start": 8776,
+        "sectors": 16384
+      },
+      {
+        "name": "rawdump",
+        "start": 25160,
+        "sectors": 65536
+      },
+      {
+        "name": "splash_odm",
+        "start": 90696,
+        "sectors": 8356
+      },
+      {
+        "name": "super",
+        "start": 99052,
+        "sectors": 3670016
+      },
+      {
+        "name": "userdata",
+        "start": 3769068,
+        "sectors": 0
+      }
+    ],
+    "1": [
+      {
+        "name": "xbl_a",
+        "start": 6,
+        "sectors": 1536
+      },
+      {
+        "name": "xbl_config_a",
+        "start": 1542,
+        "sectors": 75
+      },
+      {
+        "name": "multiimgqti_a",
+        "start": 1617,
+        "sectors": 8
+      },
+      {
+        "name": "multiimgoem_a",
+        "start": 1625,
+        "sectors": 8
+      },
+      {
+        "name": "apdp",
+        "start": 1633,
+        "sectors": 64
+      },
+      {
+        "name": "last_parti",
+        "start": 1697,
+        "sectors": 0
+      }
+    ],
+    "2": [
+      {
+        "name": "xbl_b",
+        "start": 6,
+        "sectors": 1536
+      },
+      {
+        "name": "xbl_config_b",
+        "start": 1542,
+        "sectors": 75
+      },
+      {
+        "name": "multiimgqti_b",
+        "start": 1617,
+        "sectors": 8
+      },
+      {
+        "name": "multiimgoem_b",
+        "start": 1625,
+        "sectors": 8
+      },
+      {
+        "name": "apdpb",
+        "start": 1633,
+        "sectors": 64
+      },
+      {
+        "name": "last_parti",
+        "start": 1697,
+        "sectors": 0
+      }
+    ],
+    "3": [
+      {
+        "name": "ALIGN_TO_128K_1",
+        "start": 6,
+        "sectors": 26
+      },
+      {
+        "name": "cdt",
+        "start": 32,
+        "sectors": 32
+      },
+      {
+        "name": "ddr",
+        "start": 64,
+        "sectors": 256
+      },
+      {
+        "name": "engineering_cdt_a",
+        "start": 320,
+        "sectors": 256
+      },
+      {
+        "name": "ocdt",
+        "start": 576,
+        "sectors": 32
+      },
+      {
+        "name": "dinfo",
+        "start": 608,
+        "sectors": 4
+      },
+      {
+        "name": "engineering_cdt_b",
+        "start": 612,
+        "sectors": 256
+      },
+      {
+        "name": "last_parti",
+        "start": 868,
+        "sectors": 0
+      }
+    ],
+    "4": [
+      {
+        "name": "uefi_a",
+        "start": 6,
+        "sectors": 1280
+      },
+      {
+        "name": "aop_a",
+        "start": 1286,
+        "sectors": 128
+      },
+      {
+        "name": "aop_config_a",
+        "start": 1414,
+        "sectors": 128
+      },
+      {
+        "name": "tz_a",
+        "start": 1542,
+        "sectors": 1024
+      },
+      {
+        "name": "hyp_a",
+        "start": 2566,
+        "sectors": 2048
+      },
+      {
+        "name": "modem_a",
+        "start": 4614,
+        "sectors": 89600
+      },
+      {
+        "name": "bluetooth_a",
+        "start": 94214,
+        "sectors": 1536
+      },
+      {
+        "name": "mdtpsecapp_a",
+        "start": 95750,
+        "sectors": 1024
+      },
+      {
+        "name": "mdtp_a",
+        "start": 96774,
+        "sectors": 8192
+      },
+      {
+        "name": "abl_a",
+        "start": 104966,
+        "sectors": 256
+      },
+      {
+        "name": "dsp_a",
+        "start": 105222,
+        "sectors": 16384
+      },
+      {
+        "name": "keymaster_a",
+        "start": 121606,
+        "sectors": 128
+      },
+      {
+        "name": "boot_a",
+        "start": 121734,
+        "sectors": 49152
+      },
+      {
+        "name": "devcfg_a",
+        "start": 170886,
+        "sectors": 32
+      },
+      {
+        "name": "qupfw_a",
+        "start": 170918,
+        "sectors": 20
+      },
+      {
+        "name": "vbmeta_a",
+        "start": 170938,
+        "sectors": 16
+      },
+      {
+        "name": "dtbo_a",
+        "start": 170954,
+        "sectors": 6144
+      },
+      {
+        "name": "uefisecapp_a",
+        "start": 177098,
+        "sectors": 512
+      },
+      {
+        "name": "imagefv_a",
+        "start": 177610,
+        "sectors": 512
+      },
+      {
+        "name": "shrm_a",
+        "start": 178122,
+        "sectors": 64
+      },
+      {
+        "name": "vm-bootsys_a",
+        "start": 178186,
+        "sectors": 137500
+      },
+      {
+        "name": "cpucp_a",
+        "start": 315686,
+        "sectors": 256
+      },
+      {
+        "name": "featenabler_a",
+        "start": 315942,
+        "sectors": 32
+      },
+      {
+        "name": "vendor_boot_a",
+        "start": 315974,
+        "sectors": 49152
+      },
+      {
+        "name": "qmcs",
+        "start": 365126,
+        "sectors": 7680
+      },
+      {
+        "name": "qweslicstore_a",
+        "start": 372806,
+        "sectors": 64
+      },
+      {
+        "name": "oplus_sec_a",
+        "start": 372870,
+        "sectors": 2560
+      },
+      {
+        "name": "recovery_a",
+        "start": 375430,
+        "sectors": 25600
+      },
+      {
+        "name": "splash_a",
+        "start": 401030,
+        "sectors": 8356
+      },
+      {
+        "name": "xbl_ramdump_a",
+        "start": 409386,
+        "sectors": 512
+      },
+      {
+        "name": "rticmpdata_a",
+        "start": 409898,
+        "sectors": 13
+      },
+      {
+        "name": "init_boot_a",
+        "start": 409911,
+        "sectors": 2048
+      },
+      {
+        "name": "cpucp_dtb_a",
+        "start": 411959,
+        "sectors": 16
+      },
+      {
+        "name": "pvmfw_a",
+        "start": 411975,
+        "sectors": 256
+      },
+      {
+        "name": "spuservice_a",
+        "start": 412231,
+        "sectors": 32
+      },
+      {
+        "name": "uefi_b",
+        "start": 412263,
+        "sectors": 1280
+      },
+      {
+        "name": "aop_b",
+        "start": 413543,
+        "sectors": 128
+      },
+      {
+        "name": "aop_config_b",
+        "start": 413671,
+        "sectors": 128
+      },
+      {
+        "name": "tz_b",
+        "start": 413799,
+        "sectors": 1024
+      },
+      {
+        "name": "hyp_b",
+        "start": 414823,
+        "sectors": 2048
+      },
+      {
+        "name": "modem_b",
+        "start": 416871,
+        "sectors": 89600
+      },
+      {
+        "name": "bluetooth_b",
+        "start": 506471,
+        "sectors": 1536
+      },
+      {
+        "name": "mdtpsecapp_b",
+        "start": 508007,
+        "sectors": 1024
+      },
+      {
+        "name": "mdtp_b",
+        "start": 509031,
+        "sectors": 8192
+      },
+      {
+        "name": "abl_b",
+        "start": 517223,
+        "sectors": 256
+      },
+      {
+        "name": "dsp_b",
+        "start": 517479,
+        "sectors": 16384
+      },
+      {
+        "name": "keymaster_b",
+        "start": 533863,
+        "sectors": 128
+      },
+      {
+        "name": "boot_b",
+        "start": 533991,
+        "sectors": 49152
+      },
+      {
+        "name": "devcfg_b",
+        "start": 583143,
+        "sectors": 32
+      },
+      {
+        "name": "qupfw_b",
+        "start": 583175,
+        "sectors": 20
+      },
+      {
+        "name": "vbmeta_b",
+        "start": 583195,
+        "sectors": 16
+      },
+      {
+        "name": "dtbo_b",
+        "start": 583211,
+        "sectors": 6144
+      },
+      {
+        "name": "uefisecapp_b",
+        "start": 589355,
+        "sectors": 512
+      },
+      {
+        "name": "imagefv_b",
+        "start": 589867,
+        "sectors": 512
+      },
+      {
+        "name": "shrm_b",
+        "start": 590379,
+        "sectors": 64
+      },
+      {
+        "name": "vm-bootsys_b",
+        "start": 590443,
+        "sectors": 137500
+      },
+      {
+        "name": "cpucp_b",
+        "start": 727943,
+        "sectors": 256
+      },
+      {
+        "name": "featenabler_b",
+        "start": 728199,
+        "sectors": 32
+      },
+      {
+        "name": "vendor_boot_b",
+        "start": 728231,
+        "sectors": 49152
+      },
+      {
+        "name": "qweslicstore_b",
+        "start": 777383,
+        "sectors": 64
+      },
+      {
+        "name": "oplus_sec_b",
+        "start": 777447,
+        "sectors": 2560
+      },
+      {
+        "name": "recovery_b",
+        "start": 780007,
+        "sectors": 25600
+      },
+      {
+        "name": "splash_b",
+        "start": 805607,
+        "sectors": 8356
+      },
+      {
+        "name": "xbl_ramdump_b",
+        "start": 813963,
+        "sectors": 512
+      },
+      {
+        "name": "rticmpdata_b",
+        "start": 814475,
+        "sectors": 13
+      },
+      {
+        "name": "init_boot_b",
+        "start": 814488,
+        "sectors": 2048
+      },
+      {
+        "name": "cpucp_dtb_b",
+        "start": 816536,
+        "sectors": 16
+      },
+      {
+        "name": "pvmfw_b",
+        "start": 816552,
+        "sectors": 256
+      },
+      {
+        "name": "spuservice_b",
+        "start": 816808,
+        "sectors": 32
+      },
+      {
+        "name": "devinfo",
+        "start": 816840,
+        "sectors": 1
+      },
+      {
+        "name": "dip",
+        "start": 816841,
+        "sectors": 256
+      },
+      {
+        "name": "limits",
+        "start": 817097,
+        "sectors": 1
+      },
+      {
+        "name": "limits-cdsp",
+        "start": 817098,
+        "sectors": 1
+      },
+      {
+        "name": "toolsfv",
+        "start": 817099,
+        "sectors": 256
+      },
+      {
+        "name": "logfs",
+        "start": 817355,
+        "sectors": 2048
+      },
+      {
+        "name": "logdump",
+        "start": 819403,
+        "sectors": 131072
+      },
+      {
+        "name": "storsec",
+        "start": 950475,
+        "sectors": 32
+      },
+      {
+        "name": "uefivarstore",
+        "start": 950507,
+        "sectors": 128
+      },
+      {
+        "name": "secdata",
+        "start": 950635,
+        "sectors": 7
+      },
+      {
+        "name": "vm-data",
+        "start": 950642,
+        "sectors": 8356
+      },
+      {
+        "name": "vm-persist",
+        "start": 958998,
+        "sectors": 30720
+      },
+      {
+        "name": "mdcompress",
+        "start": 989718,
+        "sectors": 5120
+      },
+      {
+        "name": "connsec",
+        "start": 994838,
+        "sectors": 32
+      },
+      {
+        "name": "tzsc",
+        "start": 994870,
+        "sectors": 32
+      },
+      {
+        "name": "spunvm",
+        "start": 994902,
+        "sectors": 8192
+      },
+      {
+        "name": "rtice",
+        "start": 1003094,
+        "sectors": 128
+      },
+      {
+        "name": "xbl_sc_test_mode",
+        "start": 1003222,
+        "sectors": 16
+      },
+      {
+        "name": "xbl_sc_logs",
+        "start": 1003238,
+        "sectors": 32
+      },
+      {
+        "name": "dpm",
+        "start": 1003270,
+        "sectors": 2
+      },
+      {
+        "name": "apdp_full",
+        "start": 1003272,
+        "sectors": 64
+      },
+      {
+        "name": "last_parti",
+        "start": 1003336,
+        "sectors": 0
+      }
+    ],
+    "5": [
+      {
+        "name": "ALIGN_TO_128K_2",
+        "start": 6,
+        "sectors": 26
+      },
+      {
+        "name": "oplusreserve1",
+        "start": 32,
+        "sectors": 2048
+      },
+      {
+        "name": "oplusreserve2",
+        "start": 2080,
+        "sectors": 65536
+      },
+      {
+        "name": "oplusreserve3",
+        "start": 67616,
+        "sectors": 16384
+      },
+      {
+        "name": "oplusreserve4",
+        "start": 84000,
+        "sectors": 8192
+      },
+      {
+        "name": "oplusreserve5",
+        "start": 92192,
+        "sectors": 16384
+      },
+      {
+        "name": "nonmodemst1",
+        "start": 108576,
+        "sectors": 512
+      },
+      {
+        "name": "nonmodemst2",
+        "start": 109088,
+        "sectors": 512
+      },
+      {
+        "name": "DRIVER",
+        "start": 109600,
+        "sectors": 8192
+      },
+      {
+        "name": "param",
+        "start": 117792,
+        "sectors": 256
+      },
+      {
+        "name": "preisp_otp",
+        "start": 118048,
+        "sectors": 128
+      },
+      {
+        "name": "preisp_dt",
+        "start": 118176,
+        "sectors": 32
+      },
+      {
+        "name": "preisp_dt_bk",
+        "start": 118208,
+        "sectors": 32
+      },
+      {
+        "name": "last_parti",
+        "start": 118240,
+        "sectors": 0
+      }
+    ]
+  },
+  "totalsectors": {
+    "0": 3769073,
+    "1": 1702,
+    "2": 1702,
+    "3": 873,
+    "4": 1003341,
+    "5": 118245
+  },
+  "partitions": [
+    {
+      "lun": 0,
+      "label": "ssd",
+      "start": 6,
+      "sectors": 2,
+      "bytes": 8192,
+      "file": "lun0/ssd.bin"
+    },
+    {
+      "lun": 0,
+      "label": "persist",
+      "start": 8,
+      "sectors": 8192,
+      "bytes": 33554432,
+      "file": "lun0/persist.bin"
+    },
+    {
+      "lun": 0,
+      "label": "misc",
+      "start": 8200,
+      "sectors": 256,
+      "bytes": 1048576,
+      "file": "lun0/misc.bin"
+    },
+    {
+      "lun": 0,
+      "label": "keystore",
+      "start": 8456,
+      "sectors": 128,
+      "bytes": 524288,
+      "file": "lun0/keystore.bin"
+    },
+    {
+      "lun": 0,
+      "label": "frp",
+      "start": 8584,
+      "sectors": 128,
+      "bytes": 524288,
+      "file": "lun0/frp.bin"
+    },
+    {
+      "lun": 0,
+      "label": "vbmeta_system_a",
+      "start": 8712,
+      "sectors": 16,
+      "bytes": 65536,
+      "file": "lun0/vbmeta_system_a.bin"
+    },
+    {
+      "lun": 0,
+      "label": "vbmeta_system_b",
+      "start": 8728,
+      "sectors": 16,
+      "bytes": 65536,
+      "file": "lun0/vbmeta_system_b.bin"
+    },
+    {
+      "lun": 0,
+      "label": "vbmeta_vendor_a",
+      "start": 8744,
+      "sectors": 16,
+      "bytes": 65536,
+      "file": "lun0/vbmeta_vendor_a.bin"
+    },
+    {
+      "lun": 0,
+      "label": "vbmeta_vendor_b",
+      "start": 8760,
+      "sectors": 16,
+      "bytes": 65536,
+      "file": "lun0/vbmeta_vendor_b.bin"
+    },
+    {
+      "lun": 0,
+      "label": "metadata",
+      "start": 8776,
+      "sectors": 16384,
+      "bytes": 67108864,
+      "file": "lun0/metadata.bin"
+    },
+    {
+      "lun": 0,
+      "label": "splash_odm",
+      "start": 90696,
+      "sectors": 8356,
+      "bytes": 34226176,
+      "file": "lun0/splash_odm.bin"
+    },
+    {
+      "lun": 1,
+      "label": "xbl_a",
+      "start": 6,
+      "sectors": 1536,
+      "bytes": 6291456,
+      "file": "lun1/xbl_a.bin"
+    },
+    {
+      "lun": 1,
+      "label": "xbl_config_a",
+      "start": 1542,
+      "sectors": 75,
+      "bytes": 307200,
+      "file": "lun1/xbl_config_a.bin"
+    },
+    {
+      "lun": 1,
+      "label": "multiimgqti_a",
+      "start": 1617,
+      "sectors": 8,
+      "bytes": 32768,
+      "file": "lun1/multiimgqti_a.bin"
+    },
+    {
+      "lun": 1,
+      "label": "multiimgoem_a",
+      "start": 1625,
+      "sectors": 8,
+      "bytes": 32768,
+      "file": "lun1/multiimgoem_a.bin"
+    },
+    {
+      "lun": 1,
+      "label": "apdp",
+      "start": 1633,
+      "sectors": 64,
+      "bytes": 262144,
+      "file": "lun1/apdp.bin"
+    },
+    {
+      "lun": 2,
+      "label": "xbl_b",
+      "start": 6,
+      "sectors": 1536,
+      "bytes": 6291456,
+      "file": "lun2/xbl_b.bin"
+    },
+    {
+      "lun": 2,
+      "label": "xbl_config_b",
+      "start": 1542,
+      "sectors": 75,
+      "bytes": 307200,
+      "file": "lun2/xbl_config_b.bin"
+    },
+    {
+      "lun": 2,
+      "label": "multiimgqti_b",
+      "start": 1617,
+      "sectors": 8,
+      "bytes": 32768,
+      "file": "lun2/multiimgqti_b.bin"
+    },
+    {
+      "lun": 2,
+      "label": "multiimgoem_b",
+      "start": 1625,
+      "sectors": 8,
+      "bytes": 32768,
+      "file": "lun2/multiimgoem_b.bin"
+    },
+    {
+      "lun": 2,
+      "label": "apdpb",
+      "start": 1633,
+      "sectors": 64,
+      "bytes": 262144,
+      "file": "lun2/apdpb.bin"
+    },
+    {
+      "lun": 3,
+      "label": "cdt",
+      "start": 32,
+      "sectors": 32,
+      "bytes": 131072,
+      "file": "lun3/cdt.bin"
+    },
+    {
+      "lun": 3,
+      "label": "ddr",
+      "start": 64,
+      "sectors": 256,
+      "bytes": 1048576,
+      "file": "lun3/ddr.bin"
+    },
+    {
+      "lun": 3,
+      "label": "engineering_cdt_a",
+      "start": 320,
+      "sectors": 256,
+      "bytes": 1048576,
+      "file": "lun3/engineering_cdt_a.bin"
+    },
+    {
+      "lun": 3,
+      "label": "ocdt",
+      "start": 576,
+      "sectors": 32,
+      "bytes": 131072,
+      "file": "lun3/ocdt.bin"
+    },
+    {
+      "lun": 3,
+      "label": "dinfo",
+      "start": 608,
+      "sectors": 4,
+      "bytes": 16384,
+      "file": "lun3/dinfo.bin"
+    },
+    {
+      "lun": 3,
+      "label": "engineering_cdt_b",
+      "start": 612,
+      "sectors": 256,
+      "bytes": 1048576,
+      "file": "lun3/engineering_cdt_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "uefi_a",
+      "start": 6,
+      "sectors": 1280,
+      "bytes": 5242880,
+      "file": "lun4/uefi_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "aop_a",
+      "start": 1286,
+      "sectors": 128,
+      "bytes": 524288,
+      "file": "lun4/aop_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "aop_config_a",
+      "start": 1414,
+      "sectors": 128,
+      "bytes": 524288,
+      "file": "lun4/aop_config_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "tz_a",
+      "start": 1542,
+      "sectors": 1024,
+      "bytes": 4194304,
+      "file": "lun4/tz_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "hyp_a",
+      "start": 2566,
+      "sectors": 2048,
+      "bytes": 8388608,
+      "file": "lun4/hyp_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "modem_a",
+      "start": 4614,
+      "sectors": 89600,
+      "bytes": 367001600,
+      "file": "lun4/modem_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "bluetooth_a",
+      "start": 94214,
+      "sectors": 1536,
+      "bytes": 6291456,
+      "file": "lun4/bluetooth_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "mdtpsecapp_a",
+      "start": 95750,
+      "sectors": 1024,
+      "bytes": 4194304,
+      "file": "lun4/mdtpsecapp_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "mdtp_a",
+      "start": 96774,
+      "sectors": 8192,
+      "bytes": 33554432,
+      "file": "lun4/mdtp_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "abl_a",
+      "start": 104966,
+      "sectors": 256,
+      "bytes": 1048576,
+      "file": "lun4/abl_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "dsp_a",
+      "start": 105222,
+      "sectors": 16384,
+      "bytes": 67108864,
+      "file": "lun4/dsp_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "keymaster_a",
+      "start": 121606,
+      "sectors": 128,
+      "bytes": 524288,
+      "file": "lun4/keymaster_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "boot_a",
+      "start": 121734,
+      "sectors": 49152,
+      "bytes": 201326592,
+      "file": "lun4/boot_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "devcfg_a",
+      "start": 170886,
+      "sectors": 32,
+      "bytes": 131072,
+      "file": "lun4/devcfg_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "qupfw_a",
+      "start": 170918,
+      "sectors": 20,
+      "bytes": 81920,
+      "file": "lun4/qupfw_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "vbmeta_a",
+      "start": 170938,
+      "sectors": 16,
+      "bytes": 65536,
+      "file": "lun4/vbmeta_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "dtbo_a",
+      "start": 170954,
+      "sectors": 6144,
+      "bytes": 25165824,
+      "file": "lun4/dtbo_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "uefisecapp_a",
+      "start": 177098,
+      "sectors": 512,
+      "bytes": 2097152,
+      "file": "lun4/uefisecapp_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "imagefv_a",
+      "start": 177610,
+      "sectors": 512,
+      "bytes": 2097152,
+      "file": "lun4/imagefv_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "shrm_a",
+      "start": 178122,
+      "sectors": 64,
+      "bytes": 262144,
+      "file": "lun4/shrm_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "vm-bootsys_a",
+      "start": 178186,
+      "sectors": 137500,
+      "bytes": 563200000,
+      "file": "lun4/vm-bootsys_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "cpucp_a",
+      "start": 315686,
+      "sectors": 256,
+      "bytes": 1048576,
+      "file": "lun4/cpucp_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "featenabler_a",
+      "start": 315942,
+      "sectors": 32,
+      "bytes": 131072,
+      "file": "lun4/featenabler_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "vendor_boot_a",
+      "start": 315974,
+      "sectors": 49152,
+      "bytes": 201326592,
+      "file": "lun4/vendor_boot_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "qmcs",
+      "start": 365126,
+      "sectors": 7680,
+      "bytes": 31457280,
+      "file": "lun4/qmcs.bin"
+    },
+    {
+      "lun": 4,
+      "label": "qweslicstore_a",
+      "start": 372806,
+      "sectors": 64,
+      "bytes": 262144,
+      "file": "lun4/qweslicstore_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "oplus_sec_a",
+      "start": 372870,
+      "sectors": 2560,
+      "bytes": 10485760,
+      "file": "lun4/oplus_sec_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "recovery_a",
+      "start": 375430,
+      "sectors": 25600,
+      "bytes": 104857600,
+      "file": "lun4/recovery_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "splash_a",
+      "start": 401030,
+      "sectors": 8356,
+      "bytes": 34226176,
+      "file": "lun4/splash_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "xbl_ramdump_a",
+      "start": 409386,
+      "sectors": 512,
+      "bytes": 2097152,
+      "file": "lun4/xbl_ramdump_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "rticmpdata_a",
+      "start": 409898,
+      "sectors": 13,
+      "bytes": 53248,
+      "file": "lun4/rticmpdata_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "init_boot_a",
+      "start": 409911,
+      "sectors": 2048,
+      "bytes": 8388608,
+      "file": "lun4/init_boot_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "cpucp_dtb_a",
+      "start": 411959,
+      "sectors": 16,
+      "bytes": 65536,
+      "file": "lun4/cpucp_dtb_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "pvmfw_a",
+      "start": 411975,
+      "sectors": 256,
+      "bytes": 1048576,
+      "file": "lun4/pvmfw_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "spuservice_a",
+      "start": 412231,
+      "sectors": 32,
+      "bytes": 131072,
+      "file": "lun4/spuservice_a.bin"
+    },
+    {
+      "lun": 4,
+      "label": "uefi_b",
+      "start": 412263,
+      "sectors": 1280,
+      "bytes": 5242880,
+      "file": "lun4/uefi_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "aop_b",
+      "start": 413543,
+      "sectors": 128,
+      "bytes": 524288,
+      "file": "lun4/aop_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "aop_config_b",
+      "start": 413671,
+      "sectors": 128,
+      "bytes": 524288,
+      "file": "lun4/aop_config_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "tz_b",
+      "start": 413799,
+      "sectors": 1024,
+      "bytes": 4194304,
+      "file": "lun4/tz_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "hyp_b",
+      "start": 414823,
+      "sectors": 2048,
+      "bytes": 8388608,
+      "file": "lun4/hyp_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "modem_b",
+      "start": 416871,
+      "sectors": 89600,
+      "bytes": 367001600,
+      "file": "lun4/modem_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "bluetooth_b",
+      "start": 506471,
+      "sectors": 1536,
+      "bytes": 6291456,
+      "file": "lun4/bluetooth_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "mdtpsecapp_b",
+      "start": 508007,
+      "sectors": 1024,
+      "bytes": 4194304,
+      "file": "lun4/mdtpsecapp_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "mdtp_b",
+      "start": 509031,
+      "sectors": 8192,
+      "bytes": 33554432,
+      "file": "lun4/mdtp_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "abl_b",
+      "start": 517223,
+      "sectors": 256,
+      "bytes": 1048576,
+      "file": "lun4/abl_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "dsp_b",
+      "start": 517479,
+      "sectors": 16384,
+      "bytes": 67108864,
+      "file": "lun4/dsp_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "keymaster_b",
+      "start": 533863,
+      "sectors": 128,
+      "bytes": 524288,
+      "file": "lun4/keymaster_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "boot_b",
+      "start": 533991,
+      "sectors": 49152,
+      "bytes": 201326592,
+      "file": "lun4/boot_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "devcfg_b",
+      "start": 583143,
+      "sectors": 32,
+      "bytes": 131072,
+      "file": "lun4/devcfg_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "qupfw_b",
+      "start": 583175,
+      "sectors": 20,
+      "bytes": 81920,
+      "file": "lun4/qupfw_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "vbmeta_b",
+      "start": 583195,
+      "sectors": 16,
+      "bytes": 65536,
+      "file": "lun4/vbmeta_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "dtbo_b",
+      "start": 583211,
+      "sectors": 6144,
+      "bytes": 25165824,
+      "file": "lun4/dtbo_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "uefisecapp_b",
+      "start": 589355,
+      "sectors": 512,
+      "bytes": 2097152,
+      "file": "lun4/uefisecapp_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "imagefv_b",
+      "start": 589867,
+      "sectors": 512,
+      "bytes": 2097152,
+      "file": "lun4/imagefv_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "shrm_b",
+      "start": 590379,
+      "sectors": 64,
+      "bytes": 262144,
+      "file": "lun4/shrm_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "vm-bootsys_b",
+      "start": 590443,
+      "sectors": 137500,
+      "bytes": 563200000,
+      "file": "lun4/vm-bootsys_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "cpucp_b",
+      "start": 727943,
+      "sectors": 256,
+      "bytes": 1048576,
+      "file": "lun4/cpucp_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "featenabler_b",
+      "start": 728199,
+      "sectors": 32,
+      "bytes": 131072,
+      "file": "lun4/featenabler_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "vendor_boot_b",
+      "start": 728231,
+      "sectors": 49152,
+      "bytes": 201326592,
+      "file": "lun4/vendor_boot_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "qweslicstore_b",
+      "start": 777383,
+      "sectors": 64,
+      "bytes": 262144,
+      "file": "lun4/qweslicstore_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "oplus_sec_b",
+      "start": 777447,
+      "sectors": 2560,
+      "bytes": 10485760,
+      "file": "lun4/oplus_sec_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "recovery_b",
+      "start": 780007,
+      "sectors": 25600,
+      "bytes": 104857600,
+      "file": "lun4/recovery_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "splash_b",
+      "start": 805607,
+      "sectors": 8356,
+      "bytes": 34226176,
+      "file": "lun4/splash_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "xbl_ramdump_b",
+      "start": 813963,
+      "sectors": 512,
+      "bytes": 2097152,
+      "file": "lun4/xbl_ramdump_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "rticmpdata_b",
+      "start": 814475,
+      "sectors": 13,
+      "bytes": 53248,
+      "file": "lun4/rticmpdata_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "init_boot_b",
+      "start": 814488,
+      "sectors": 2048,
+      "bytes": 8388608,
+      "file": "lun4/init_boot_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "cpucp_dtb_b",
+      "start": 816536,
+      "sectors": 16,
+      "bytes": 65536,
+      "file": "lun4/cpucp_dtb_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "pvmfw_b",
+      "start": 816552,
+      "sectors": 256,
+      "bytes": 1048576,
+      "file": "lun4/pvmfw_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "spuservice_b",
+      "start": 816808,
+      "sectors": 32,
+      "bytes": 131072,
+      "file": "lun4/spuservice_b.bin"
+    },
+    {
+      "lun": 4,
+      "label": "devinfo",
+      "start": 816840,
+      "sectors": 1,
+      "bytes": 4096,
+      "file": "lun4/devinfo.bin"
+    },
+    {
+      "lun": 4,
+      "label": "dip",
+      "start": 816841,
+      "sectors": 256,
+      "bytes": 1048576,
+      "file": "lun4/dip.bin"
+    },
+    {
+      "lun": 4,
+      "label": "limits",
+      "start": 817097,
+      "sectors": 1,
+      "bytes": 4096,
+      "file": "lun4/limits.bin"
+    },
+    {
+      "lun": 4,
+      "label": "limits-cdsp",
+      "start": 817098,
+      "sectors": 1,
+      "bytes": 4096,
+      "file": "lun4/limits-cdsp.bin"
+    },
+    {
+      "lun": 4,
+      "label": "toolsfv",
+      "start": 817099,
+      "sectors": 256,
+      "bytes": 1048576,
+      "file": "lun4/toolsfv.bin"
+    },
+    {
+      "lun": 4,
+      "label": "logfs",
+      "start": 817355,
+      "sectors": 2048,
+      "bytes": 8388608,
+      "file": "lun4/logfs.bin"
+    },
+    {
+      "lun": 4,
+      "label": "storsec",
+      "start": 950475,
+      "sectors": 32,
+      "bytes": 131072,
+      "file": "lun4/storsec.bin"
+    },
+    {
+      "lun": 4,
+      "label": "uefivarstore",
+      "start": 950507,
+      "sectors": 128,
+      "bytes": 524288,
+      "file": "lun4/uefivarstore.bin"
+    },
+    {
+      "lun": 4,
+      "label": "secdata",
+      "start": 950635,
+      "sectors": 7,
+      "bytes": 28672,
+      "file": "lun4/secdata.bin"
+    },
+    {
+      "lun": 4,
+      "label": "vm-data",
+      "start": 950642,
+      "sectors": 8356,
+      "bytes": 34226176,
+      "file": "lun4/vm-data.bin"
+    },
+    {
+      "lun": 4,
+      "label": "vm-persist",
+      "start": 958998,
+      "sectors": 30720,
+      "bytes": 125829120,
+      "file": "lun4/vm-persist.bin"
+    },
+    {
+      "lun": 4,
+      "label": "mdcompress",
+      "start": 989718,
+      "sectors": 5120,
+      "bytes": 20971520,
+      "file": "lun4/mdcompress.bin"
+    },
+    {
+      "lun": 4,
+      "label": "connsec",
+      "start": 994838,
+      "sectors": 32,
+      "bytes": 131072,
+      "file": "lun4/connsec.bin"
+    },
+    {
+      "lun": 4,
+      "label": "tzsc",
+      "start": 994870,
+      "sectors": 32,
+      "bytes": 131072,
+      "file": "lun4/tzsc.bin"
+    },
+    {
+      "lun": 4,
+      "label": "spunvm",
+      "start": 994902,
+      "sectors": 8192,
+      "bytes": 33554432,
+      "file": "lun4/spunvm.bin"
+    },
+    {
+      "lun": 4,
+      "label": "rtice",
+      "start": 1003094,
+      "sectors": 128,
+      "bytes": 524288,
+      "file": "lun4/rtice.bin"
+    },
+    {
+      "lun": 4,
+      "label": "xbl_sc_test_mode",
+      "start": 1003222,
+      "sectors": 16,
+      "bytes": 65536,
+      "file": "lun4/xbl_sc_test_mode.bin"
+    },
+    {
+      "lun": 4,
+      "label": "xbl_sc_logs",
+      "start": 1003238,
+      "sectors": 32,
+      "bytes": 131072,
+      "file": "lun4/xbl_sc_logs.bin"
+    },
+    {
+      "lun": 4,
+      "label": "dpm",
+      "start": 1003270,
+      "sectors": 2,
+      "bytes": 8192,
+      "file": "lun4/dpm.bin"
+    },
+    {
+      "lun": 4,
+      "label": "apdp_full",
+      "start": 1003272,
+      "sectors": 64,
+      "bytes": 262144,
+      "file": "lun4/apdp_full.bin"
+    },
+    {
+      "lun": 5,
+      "label": "oplusreserve1",
+      "start": 32,
+      "sectors": 2048,
+      "bytes": 8388608,
+      "file": "lun5/oplusreserve1.bin"
+    },
+    {
+      "lun": 5,
+      "label": "oplusreserve2",
+      "start": 2080,
+      "sectors": 65536,
+      "bytes": 268435456,
+      "file": "lun5/oplusreserve2.bin"
+    },
+    {
+      "lun": 5,
+      "label": "oplusreserve3",
+      "start": 67616,
+      "sectors": 16384,
+      "bytes": 67108864,
+      "file": "lun5/oplusreserve3.bin"
+    },
+    {
+      "lun": 5,
+      "label": "oplusreserve4",
+      "start": 84000,
+      "sectors": 8192,
+      "bytes": 33554432,
+      "file": "lun5/oplusreserve4.bin"
+    },
+    {
+      "lun": 5,
+      "label": "oplusreserve5",
+      "start": 92192,
+      "sectors": 16384,
+      "bytes": 67108864,
+      "file": "lun5/oplusreserve5.bin"
+    },
+    {
+      "lun": 5,
+      "label": "nonmodemst1",
+      "start": 108576,
+      "sectors": 512,
+      "bytes": 2097152,
+      "file": "lun5/nonmodemst1.bin"
+    },
+    {
+      "lun": 5,
+      "label": "nonmodemst2",
+      "start": 109088,
+      "sectors": 512,
+      "bytes": 2097152,
+      "file": "lun5/nonmodemst2.bin"
+    },
+    {
+      "lun": 5,
+      "label": "DRIVER",
+      "start": 109600,
+      "sectors": 8192,
+      "bytes": 33554432,
+      "file": "lun5/DRIVER.bin"
+    },
+    {
+      "lun": 5,
+      "label": "param",
+      "start": 117792,
+      "sectors": 256,
+      "bytes": 1048576,
+      "file": "lun5/param.bin"
+    },
+    {
+      "lun": 5,
+      "label": "preisp_otp",
+      "start": 118048,
+      "sectors": 128,
+      "bytes": 524288,
+      "file": "lun5/preisp_otp.bin"
+    },
+    {
+      "lun": 5,
+      "label": "preisp_dt",
+      "start": 118176,
+      "sectors": 32,
+      "bytes": 131072,
+      "file": "lun5/preisp_dt.bin"
+    },
+    {
+      "lun": 5,
+      "label": "preisp_dt_bk",
+      "start": 118208,
+      "sectors": 32,
+      "bytes": 131072,
+      "file": "lun5/preisp_dt_bk.bin"
+    }
+  ],
+  "gpt": [
+    {
+      "lun": 0,
+      "label": "gpt_main0",
+      "start": 0,
+      "sectors": 6,
+      "file": "lun0/gpt_main0.bin"
+    },
+    {
+      "lun": 0,
+      "label": "gpt_backup0",
+      "start": 3769068,
+      "sectors": 5,
+      "file": "lun0/gpt_backup0.bin"
+    },
+    {
+      "lun": 1,
+      "label": "gpt_main1",
+      "start": 0,
+      "sectors": 6,
+      "file": "lun1/gpt_main1.bin"
+    },
+    {
+      "lun": 1,
+      "label": "gpt_backup1",
+      "start": 1697,
+      "sectors": 5,
+      "file": "lun1/gpt_backup1.bin"
+    },
+    {
+      "lun": 2,
+      "label": "gpt_main2",
+      "start": 0,
+      "sectors": 6,
+      "file": "lun2/gpt_main2.bin"
+    },
+    {
+      "lun": 2,
+      "label": "gpt_backup2",
+      "start": 1697,
+      "sectors": 5,
+      "file": "lun2/gpt_backup2.bin"
+    },
+    {
+      "lun": 3,
+      "label": "gpt_main3",
+      "start": 0,
+      "sectors": 6,
+      "file": "lun3/gpt_main3.bin"
+    },
+    {
+      "lun": 3,
+      "label": "gpt_backup3",
+      "start": 868,
+      "sectors": 5,
+      "file": "lun3/gpt_backup3.bin"
+    },
+    {
+      "lun": 4,
+      "label": "gpt_main4",
+      "start": 0,
+      "sectors": 6,
+      "file": "lun4/gpt_main4.bin"
+    },
+    {
+      "lun": 4,
+      "label": "gpt_backup4",
+      "start": 1003336,
+      "sectors": 5,
+      "file": "lun4/gpt_backup4.bin"
+    },
+    {
+      "lun": 5,
+      "label": "gpt_main5",
+      "start": 0,
+      "sectors": 6,
+      "file": "lun5/gpt_main5.bin"
+    },
+    {
+      "lun": 5,
+      "label": "gpt_backup5",
+      "start": 118240,
+      "sectors": 5,
+      "file": "lun5/gpt_backup5.bin"
+    }
+  ]
+}

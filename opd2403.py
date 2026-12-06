@@ -1,0 +1,1314 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""OPD2403 (OnePlus Pad 2) EDL toolkit.
+
+One command for the whole lifecycle of a boot-critical backup:
+
+  backup          read the boot-critical partitions and both GPT copies
+  restore         write a backup back to the same device
+  erase-userdata  erase userdata (and optionally metadata)
+  verify          verify the backup files offline (sha256)
+  info            show what is in a backup
+  doctor          check the local EDL checkout, loader files and USB state
+
+The toolkit never edits the bkerler/edl checkout.  It imports the normal,
+unmodified edlclient package and installs the OPPO/OnePlus "EnableVip"
+firehose extension at runtime from vipfirehose.py.
+
+Layout (the two directories the user copies around):
+
+  loader/   OPPO_SM8650_New_Chimera_V1.0.21_patch5.melf
+            OPPO_8Gen3_Digest.elf
+            OPPO_8Gen3_Sign.bin
+  backup/   manifest.json, manifest.sha256 and images/lunN/*.bin
+
+Run `opd2403.py --help` or `opd2403.py <command> --help` for details.
+"""
+from __future__ import annotations
+
+import argparse
+import builtins
+import hashlib
+import json
+import os
+import shutil
+import sys
+import time
+import types
+
+VERSION = "1.0.0"
+SECTOR = 4096
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_PLAN = os.path.join(HERE, "partition_plan.json")
+DEFAULT_LOADER_DIR = os.path.join(HERE, "loader")
+DEFAULT_BACKUP_DIR = os.path.join(HERE, "backup")
+
+PROGRAMMER_NAME = "OPPO_SM8650_New_Chimera_V1.0.21_patch5.melf"
+DIGEST_NAME = "OPPO_8Gen3_Digest.elf"
+SIGN_NAME = "OPPO_8Gen3_Sign.bin"
+
+# Bootloader LUNs first, then firmware, then the main LUN, then reserves.
+LUN_ORDER = {1: 0, 2: 0, 3: 1, 4: 2, 0: 3, 5: 4}
+
+# Labels that are readable/writable on this target even though the leaked
+# generic SM8650 digest has no exact LUN5 entry for them.  They are only used
+# after a direct-label attempt and after the digest's covering entries.
+FALLBACK_READ = ("persist", "oplusreserve1", "oplusreserve5", "oplusdycnvbk",
+                 "oplusstanvbk_a", "oplusstanvbk_b", "modemst1", "fsg", "ssd")
+FALLBACK_WRITE = FALLBACK_READ
+
+_EDL_PATCHED = False
+_EDL_MODULES = None
+
+
+# ---------------------------------------------------------------------------
+# small helpers
+# ---------------------------------------------------------------------------
+
+def eprint(*args, **kwargs):
+    print(*args, file=sys.stderr, **kwargs)
+
+
+def die(message, code=2):
+    eprint("error: %s" % message)
+    raise SystemExit(code)
+
+
+def human_bytes(n):
+    n = float(n)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if abs(n) < 1024.0 or unit == "TiB":
+            return "%.2f %s" % (n, unit)
+        n /= 1024.0
+    return "%.2f TiB" % n
+
+
+def sha256_file(path, chunk=4 * 1024 * 1024):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            block = f.read(chunk)
+            if not block:
+                break
+            h.update(block)
+    return h.hexdigest()
+
+
+def safe_rm(path):
+    try:
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+        elif os.path.exists(path):
+            os.remove(path)
+    except OSError:
+        pass
+
+
+def load_json(path):
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def write_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+# ---------------------------------------------------------------------------
+# EDL import + runtime VIP patch
+# ---------------------------------------------------------------------------
+
+def _find_edl_dir(explicit=None):
+    candidates = [
+        explicit,
+        os.environ.get("EDL_DIR"),
+        os.path.join(HERE, "edl"),
+        "/root/edl",
+        os.path.join(os.getcwd(), "edl"),
+    ]
+    for candidate in candidates:
+        if candidate and os.path.isdir(os.path.join(candidate, "edlclient")):
+            return os.path.abspath(candidate)
+    die("could not find the EDL checkout. Pass --edl-dir /path/to/edl "
+        "(the directory that contains edlclient/ and edl.py).")
+
+
+def load_edl(edl_dir=None):
+    """Import the unmodified edlclient and install the VIP extension.
+
+    The bkerler/edl checkout is used exactly as it is on disk.  We only
+    replace the firehose class in memory.  Two small compatibility details:
+
+    * edlclient/edl.py parses sys.argv with docopt at import time, so we hide
+      our own argv while importing it;
+    * some upstream snapshots use ModuleType before importing it from types;
+      injecting it into builtins keeps that snapshot importable without
+      touching the checkout.
+    """
+    global _EDL_PATCHED, _EDL_MODULES
+
+    if _EDL_MODULES is not None:
+        return _EDL_MODULES
+
+    builtins.ModuleType = types.ModuleType  # noqa: B003 - upstream snapshot workaround
+
+    edl_dir = _find_edl_dir(edl_dir)
+    for path in (HERE, edl_dir):
+        if path not in sys.path:
+            sys.path.insert(0, path)
+
+    old_argv = sys.argv
+    sys.argv = [old_argv[0]]
+    try:
+        import edlclient.Library.api as api_mod
+        import edlclient.Library.firehose as fh_mod
+        import edlclient.Library.firehose_client as fc_mod
+        import vipfirehose
+    finally:
+        sys.argv = old_argv
+
+    if not _EDL_PATCHED:
+        # firehose_client imported the class by value; patch both modules so
+        # every new client gets the VIP-aware implementation.
+        fh_mod.firehose = vipfirehose.firehose
+        fc_mod.firehose = vipfirehose.firehose
+
+        original_init = fc_mod.firehose_client.__init__
+
+        def _init_with_vip(self, arguments, cdc, sahara, loglevel, printer):
+            original_init(self, arguments, cdc, sahara, loglevel, printer)
+            cfg = self.cfg
+            cfg.OPPO_VIP = bool(arguments.get("--vip", False)) or bool(
+                arguments.get("--vip-digest"))
+            cfg.OPPO_VIPDigest = arguments.get("--vip-digest") or ""
+            cfg.OPPO_VIPSign = arguments.get("--vip-sign") or ""
+            cfg.OPPO_VIPLabel = arguments.get("--vip-label") or ""
+
+        fc_mod.firehose_client.__init__ = _init_with_vip
+        _EDL_PATCHED = True
+
+    _EDL_MODULES = (api_mod, fh_mod, fc_mod, vipfirehose)
+    return _EDL_MODULES
+
+
+def loader_paths(args):
+    directory = os.path.abspath(args.loader_dir)
+    programmer = os.path.join(directory, args.programmer or PROGRAMMER_NAME)
+    digest = os.path.join(directory, args.digest or DIGEST_NAME)
+    sign = os.path.join(directory, args.sign or SIGN_NAME)
+    return directory, programmer, digest, sign
+
+
+def check_loader(args, need_digest=True):
+    directory, programmer, digest, sign = loader_paths(args)
+    missing = []
+    if not os.path.isfile(programmer):
+        missing.append(programmer)
+    if need_digest and not os.path.isfile(digest):
+        missing.append(digest)
+    if need_digest and not os.path.isfile(sign):
+        missing.append(sign)
+    if missing:
+        die("loader files are missing:\n  " + "\n  ".join(missing) +
+            "\nCopy the three leaked OPPO files into %s (see loader/README.md)."
+            % directory)
+    for path in (programmer, digest, sign):
+        if need_digest and os.path.getsize(path) == 0:
+            die("loader file is empty: %s" % path)
+    return programmer, digest, sign
+
+
+def build_edl_args(api_mod, args, programmer, digest, sign):
+    values = dict(api_mod.EDL_ARGS)
+    values.update({
+        "--loader": programmer,
+        "--memory": "ufs",
+        "--maxpayload": "0x100000",
+        "--pagesperblock": None,
+        "--sectorsize": None,
+        "--debugmode": bool(args.debug),
+        "--vid": args.vid,
+        "--pid": args.pid,
+        "--skipstorageinit": False,
+        "--skipwrite": False,
+        "--skipresponse": False,
+        "--serial": False,
+        "--portname": None,
+        "--serial_number": None,
+        "--devicemodel": None,
+        "--vip-table-path": None,
+        "--create-digests": None,
+        "--vip": True,
+        "--vip-digest": digest,
+        "--vip-sign": sign,
+        "--vip-label": None,
+        "--skipinitialread": True,
+        "<command>": None,
+    })
+    return values
+
+
+def connect(args):
+    """Connect to the tablet in EDL and return the edl_api object."""
+    programmer, digest, sign = check_loader(args)
+    api_mod, _fh_mod, _fc_mod, _vip = load_edl(args.edl_dir)
+    api = api_mod.edl_api(build_edl_args(api_mod, args, programmer, digest, sign))
+
+    print("Waiting for device in EDL mode (%s:%s) ..." % (args.vid, args.pid))
+    print("If it does not appear: power off, then hold Vol- and plug USB.")
+    status = api.init()
+    if status not in (0, None) or api.edl is None or api.edl.fh is None:
+        try:
+            api.deinit()
+        except Exception:
+            pass
+        die("EDL connect failed (status=%r). Check the cable, udev rules and "
+            "that the tablet is in EDL mode." % (status,))
+    return api
+
+
+def firehose(api):
+    return api.fh().firehose
+
+
+# ---------------------------------------------------------------------------
+# GPT / digest helpers
+# ---------------------------------------------------------------------------
+
+def read_gpt(api, lun):
+    """Read the primary GPT of a LUN, with the LUN0 label fallback."""
+    fh = firehose(api)
+    data, gpt = fh.get_gpt(lun, 0, 0, 0)
+    if gpt is None and lun == 0:
+        # The leaked digest has no LUN0 GPT entry on some units; a readable
+        # LUN0 label is accepted by this target.
+        data, gpt = fh.get_gpt(lun, 0, 0, 0, label="ssd")
+    return data, gpt
+
+
+def live_layout(gpt):
+    return {name: (int(p.sector), int(p.sectors))
+            for name, p in gpt.partentries.items()}
+
+
+def gpt_as_list(gpt):
+    return [{"name": name, "start": int(p.sector), "sectors": int(p.sectors)}
+            for name, p in gpt.partentries.items()]
+
+
+def digest_entry(vip, lun, label):
+    if vip is None:
+        return None
+    for entry in vip.entries(lun):
+        if entry["name"] == label:
+            return entry
+    return None
+
+
+def is_protected(vip, lun, label, permission):
+    entry = digest_entry(vip, lun, label)
+    return bool(entry is not None and entry.get(permission) == 0)
+
+
+# ---------------------------------------------------------------------------
+# read / write / erase with VIP label fallbacks
+# ---------------------------------------------------------------------------
+
+def _read_attempt(api, lun, start, sectors, path, label):
+    try:
+        ok = firehose(api).cmd_read(
+            lun, start, sectors, path,
+            display=(sectors * SECTOR > 8 * 1024 * 1024), label=label)
+    except Exception as err:  # pylint: disable=broad-except
+        eprint("    read error (%s): %s" % (label, err))
+        return False
+    if not ok:
+        return False
+    expected = sectors * SECTOR
+    try:
+        actual = os.path.getsize(path)
+    except OSError:
+        return False
+    if actual != expected:
+        eprint("    short read (%s): %d != %d bytes" % (label, actual, expected))
+        return False
+    return True
+
+
+def dump_one(api, lun, start, sectors, path, label=None, vip=None):
+    """Read a sector range, trying the direct label and digest fallbacks."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".part"
+    safe_rm(tmp)
+    tried = set()
+
+    def attempt(lab):
+        if not lab or lab in tried:
+            return False
+        tried.add(lab)
+        safe_rm(tmp)
+        return _read_attempt(api, lun, start, sectors, tmp, lab)
+
+    if attempt(label):
+        os.replace(tmp, path)
+        return True
+
+    if vip is not None:
+        for entry in vip.covering(lun, start, sectors, need="r"):
+            if attempt(entry["name"]):
+                print("      read via covering label %s" % entry["name"])
+                os.replace(tmp, path)
+                return True
+
+        chunks = vip.chunks(lun, start, sectors, need="r")
+        if chunks and len(chunks) > 1:
+            parts = []
+            good = True
+            for offset, length, lab in chunks:
+                part = tmp + ".%d" % offset
+                safe_rm(part)
+                if not _read_attempt(api, lun, start + offset, length, part, lab):
+                    print("      chunk %s at +%d denied" % (lab, offset))
+                    good = False
+                    break
+                parts.append(part)
+            if good:
+                with open(tmp, "wb") as out:
+                    for part in parts:
+                        with open(part, "rb") as src:
+                            shutil.copyfileobj(src, out)
+                        safe_rm(part)
+                if os.path.getsize(tmp) == sectors * SECTOR:
+                    print("      read via %d covering chunks" % len(chunks))
+                    os.replace(tmp, path)
+                    return True
+            for part in parts:
+                safe_rm(part)
+
+    # Last resort: this target accepts a readable label and still reads the
+    # requested sector range (it does not enforce the label's upper bound).
+    for lab in FALLBACK_READ:
+        if attempt(lab):
+            print("      read via fallback label %s" % lab)
+            os.replace(tmp, path)
+            return True
+
+    safe_rm(tmp)
+    return False
+
+
+def write_range(api, lun, start, sectors, path, label, vip):
+    """Write a file, returning (ok, reason).
+
+    reason is "protected" when the digest explicitly forbids writing the
+    partition (ocdt).  In that case the factory copy is intentionally left
+    untouched.
+    """
+    if is_protected(vip, lun, label, "w"):
+        return False, "protected"
+
+    fh = firehose(api)
+    tried = set()
+
+    def attempt(lab):
+        if not lab or lab in tried:
+            return False
+        tried.add(lab)
+        try:
+            return bool(fh.cmd_program(lun, start, path, label=lab))
+        except Exception as err:  # pylint: disable=broad-except
+            eprint("    write error (%s): %s" % (lab, err))
+            return False
+
+    if attempt(label):
+        return True, None
+
+    if vip is not None:
+        for entry in vip.covering(lun, start, sectors, need="w"):
+            if attempt(entry["name"]):
+                print("    write via covering label %s" % entry["name"])
+                return True, None
+
+        chunks = vip.chunks(lun, start, sectors, need="w")
+        if chunks and len(chunks) > 1:
+            good = True
+            with open(path, "rb") as src:
+                for offset, length, lab in chunks:
+                    src.seek(offset * SECTOR)
+                    block = src.read(length * SECTOR)
+                    if len(block) != length * SECTOR:
+                        good = False
+                        break
+                    try:
+                        ok = fh.cmd_program_buffer(
+                            lun, start + offset, block, label=lab)
+                    except Exception as err:  # pylint: disable=broad-except
+                        eprint("    write error (%s): %s" % (lab, err))
+                        ok = False
+                    if not ok:
+                        good = False
+                        break
+            if good:
+                print("    write via %d covering chunks" % len(chunks))
+                return True, None
+
+    for lab in FALLBACK_WRITE:
+        if attempt(lab):
+            print("    write via fallback label %s" % lab)
+            return True, None
+
+    return False, "denied"
+
+
+def read_range(api, lun, start, sectors, path, label, vip):
+    """Read a range for restore --verify (same fallbacks as dump_one)."""
+    return dump_one(api, lun, start, sectors, path, label=label, vip=vip)
+
+
+def erase_range(api, lun, start, sectors, label, vip):
+    """Erase a range.  Only the direct label and digest-covering entries."""
+    if is_protected(vip, lun, label, "e"):
+        return False, "protected"
+
+    fh = firehose(api)
+
+    def attempt(lab, at, count):
+        try:
+            return bool(fh.cmd_erase(lun, at, count, label=lab))
+        except Exception as err:  # pylint: disable=broad-except
+            eprint("    erase error (%s): %s" % (lab, err))
+            return False
+
+    if attempt(label, start, sectors):
+        return True, None
+
+    if vip is not None:
+        for entry in vip.covering(lun, start, sectors, need="e"):
+            if attempt(entry["name"], start, sectors):
+                print("    erase via covering label %s" % entry["name"])
+                return True, None
+
+        chunks = vip.chunks(lun, start, sectors, need="e")
+        if chunks and len(chunks) > 1:
+            for offset, length, lab in chunks:
+                if not attempt(lab, start + offset, length):
+                    return False, "denied"
+            print("    erase via %d covering chunks" % len(chunks))
+            return True, None
+
+    return False, "denied"
+
+
+# ---------------------------------------------------------------------------
+# backup
+# ---------------------------------------------------------------------------
+
+def cmd_backup(args):
+    plan = load_json(args.plan)
+    parts = plan["partitions"]
+    only = set(x for x in (args.only or "").split(",") if x)
+    if only:
+        parts = [p for p in parts if p["label"] in only]
+        if not parts:
+            die("--only matched no partition in %s" % args.plan)
+
+    total = sum(int(p["bytes"]) for p in parts)
+    if args.dry_run:
+        print("Backup plan for %s (%s)" % (plan.get("market_name"), plan.get("device")))
+        print("  source OTA : %s" % plan.get("source_ota"))
+        print("  partitions : %d" % len(parts))
+        print("  partition  : %s" % human_bytes(total))
+        print("  + 12 GPT regions (primary + backup for LUN0..5)")
+        print("  backup dir : %s" % os.path.abspath(args.backup_dir))
+        for lun in range(6):
+            n = len([p for p in parts if int(p["lun"]) == lun])
+            if n:
+                print("  LUN%d       : %d partitions" % (lun, n))
+        return 0
+
+    check_loader(args)
+    api = connect(args)
+    try:
+        vip = None
+        try:
+            import vipmap
+            vip = vipmap.VipMap(loader_paths(args)[2])
+        except Exception as err:  # pylint: disable=broad-except
+            print("WARN: could not parse the VIP digest table: %s" % err)
+
+        print("\nReading live GPT ...")
+        live = {}
+        gpt_data = {}
+        for lun in range(6):
+            data, gpt = read_gpt(api, lun)
+            live[lun] = gpt
+            gpt_data[lun] = data
+            if gpt is None:
+                die("LUN %d: could not read the live GPT. Nothing was written." % lun)
+            print("  LUN %d: %d partitions, %d sectors (%s)"
+                  % (lun, len(gpt.partentries), gpt.totalsectors,
+                     human_bytes(gpt.totalsectors * SECTOR)))
+
+        errors, warnings = validate_plan(plan, live)
+        for warning in warnings:
+            print("  WARN  " + warning)
+        if errors:
+            print("\nLIVE GPT DOES NOT MATCH THE STOCK OTA LAYOUT:")
+            for error in errors:
+                print("  ERROR " + error)
+            if not args.force:
+                die("aborting before reading. Use --force only if you are sure.")
+            print("\n--force given: continuing with the stock partition offsets.")
+
+        backup_dir = os.path.abspath(args.backup_dir)
+        images = os.path.join(backup_dir, "images")
+        os.makedirs(images, exist_ok=True)
+
+        entries = []
+        failures = []
+        started = time.time()
+
+        def record(kind, lun, label, start, sectors, path):
+            size = os.path.getsize(path)
+            digest = sha256_file(path)
+            entries.append({
+                "kind": kind,
+                "lun": lun,
+                "label": label,
+                "start": int(start),
+                "sectors": int(sectors),
+                "bytes": size,
+                "file": os.path.relpath(path, images),
+                "sha256": digest,
+            })
+            print("  ok  %-24s %10s  %s"
+                  % (label, human_bytes(size), digest[:16]))
+
+        print("\nDumping GPT regions ...")
+        for lun in range(6):
+            gpt = live[lun]
+            data = gpt_data[lun] or b""
+            if not data or len(data) % SECTOR:
+                failures.append("gpt_main%d" % lun)
+                print("  FAILED gpt_main%d (short/invalid GPT data)" % lun)
+            else:
+                path = os.path.join(images, "lun%d" % lun, "gpt_main%d.bin" % lun)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as out:
+                    out.write(data)
+                record("gpt_main", lun, "gpt_main%d" % lun, 0,
+                       len(data) // SECTOR, path)
+
+            bstart = int(gpt.totalsectors) - 5
+            path = os.path.join(images, "lun%d" % lun, "gpt_backup%d.bin" % lun)
+            if dump_one(api, lun, bstart, 5, path, label="BackupGPT", vip=vip):
+                record("gpt_backup", lun, "gpt_backup%d" % lun, bstart, 5, path)
+            else:
+                failures.append("gpt_backup%d" % lun)
+                print("  FAILED gpt_backup%d" % lun)
+
+        print("\nDumping %d partitions (%s) ..." % (len(parts), human_bytes(total)))
+        for index, part in enumerate(parts, 1):
+            lun = int(part["lun"])
+            label = part["label"]
+            start = int(part["start"])
+            sectors = int(part["sectors"])
+            expected = sectors * SECTOR
+            path = os.path.join(images, part["file"])
+
+            if (not args.no_resume and os.path.isfile(path)
+                    and os.path.getsize(path) == expected):
+                print("  [%d/%d] skip %s (already present)"
+                      % (index, len(parts), label))
+                record("partition", lun, label, start, sectors, path)
+                continue
+
+            print("  [%d/%d] read %-24s LUN%d %10s ..."
+                  % (index, len(parts), label, lun, human_bytes(expected)))
+            if dump_one(api, lun, start, sectors, path, label=label, vip=vip):
+                record("partition", lun, label, start, sectors, path)
+            else:
+                failures.append(label)
+                print("  FAILED %s" % label)
+
+        try:
+            chip_serial = firehose(api).serial
+        except Exception:
+            chip_serial = None
+
+        manifest = {
+            "tool": "opd2403.py",
+            "tool_version": VERSION,
+            "device": plan.get("device"),
+            "market_name": plan.get("market_name"),
+            "codename": plan.get("codename"),
+            "platform": plan.get("platform"),
+            "sector_size": SECTOR,
+            "source_ota": plan.get("source_ota"),
+            "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "chip_serial": chip_serial,
+            "totalsectors": {str(lun): int(gpt.totalsectors)
+                             for lun, gpt in live.items() if gpt is not None},
+            "gpt_full": {str(lun): gpt_as_list(gpt)
+                         for lun, gpt in live.items() if gpt is not None},
+            "entries": entries,
+            "failures": failures,
+        }
+        manifest_path = os.path.join(backup_dir, "manifest.json")
+        write_json(manifest_path, manifest)
+        with open(os.path.join(backup_dir, "manifest.sha256"), "w",
+                  encoding="utf-8") as out:
+            for entry in entries:
+                out.write("%s  images/%s\n"
+                          % (entry["sha256"], entry["file"].replace(os.sep, "/")))
+        with open(os.path.join(backup_dir, "gpt_live.txt"), "w",
+                  encoding="utf-8") as out:
+            for lun in range(6):
+                gpt = live[lun]
+                out.write("\n=== LUN %d ===\n" % lun)
+                if gpt is None:
+                    out.write("UNREADABLE\n")
+                    continue
+                for name, part in gpt.partentries.items():
+                    out.write("  %-28s start=%-10d sectors=%-9d\n"
+                              % (name, part.sector, part.sectors))
+
+        print("\nDone in %.1f s" % (time.time() - started))
+        print("  backup   : %s" % backup_dir)
+        print("  manifest : %s" % manifest_path)
+        if failures:
+            print("  FAILED   : %s" % ", ".join(failures))
+            return 1
+        print("  all %d files dumped and hashed." % len(entries))
+        return 0
+    finally:
+        try:
+            api.deinit()
+        except Exception:
+            pass
+
+
+def validate_plan(plan, live):
+    """Compare the live GPT against the stock OTA layout."""
+    errors, warnings = [], []
+    for lun_s, stock_parts in plan["gpt_full"].items():
+        lun = int(lun_s)
+        gpt = live.get(lun)
+        if gpt is None:
+            errors.append("LUN %d: could not read live GPT" % lun)
+            continue
+        live_map = live_layout(gpt)
+        stock_map = {p["name"]: (int(p["start"]), int(p["sectors"]))
+                     for p in stock_parts}
+        for name, (start, sectors) in stock_map.items():
+            if name not in live_map:
+                errors.append("LUN %d: partition %s is missing on device"
+                              % (lun, name))
+                continue
+            live_start, live_sectors = live_map[name]
+            if live_start != start:
+                errors.append("LUN %d: %s starts at %d, expected %d"
+                              % (lun, name, live_start, start))
+            elif sectors and live_sectors != sectors:
+                errors.append("LUN %d: %s has %d sectors, expected %d"
+                              % (lun, name, live_sectors, sectors))
+        for name in live_map:
+            if name not in stock_map:
+                warnings.append("LUN %d: device has extra partition %s (ignored)"
+                                % (lun, name))
+    return errors, warnings
+
+
+# ---------------------------------------------------------------------------
+# restore
+# ---------------------------------------------------------------------------
+
+def entry_label(entry):
+    kind = entry.get("kind", "partition")
+    if kind == "gpt_main":
+        return "PrimaryGPT"
+    if kind == "gpt_backup":
+        return "BackupGPT"
+    return entry["label"]
+
+
+def order_key(entry):
+    return (LUN_ORDER.get(int(entry["lun"]), 9), int(entry["start"]))
+
+
+def load_manifest(backup_dir):
+    path = os.path.join(os.path.abspath(backup_dir), "manifest.json")
+    if not os.path.isfile(path):
+        die("manifest.json not found in %s. Run `backup` first or point "
+            "--backup-dir at the backup folder." % os.path.abspath(backup_dir))
+    return path, load_json(path)
+
+
+def check_gpt(manifest, api):
+    errors = []
+    for lun_s, wanted in manifest.get("gpt_full", {}).items():
+        lun = int(lun_s)
+        _data, gpt = read_gpt(api, lun)
+        if gpt is None:
+            errors.append("LUN %d: could not read live GPT" % lun)
+            continue
+        live = live_layout(gpt)
+        for part in wanted:
+            name = part["name"]
+            if name not in live:
+                errors.append("LUN %d: missing %s" % (lun, name))
+                continue
+            if live[name][0] != int(part["start"]):
+                errors.append("LUN %d: %s at %d, expected %d"
+                              % (lun, name, live[name][0], part["start"]))
+            elif part["sectors"] and live[name][1] != int(part["sectors"]):
+                errors.append("LUN %d: %s has %d sectors, expected %d"
+                              % (lun, name, live[name][1], part["sectors"]))
+    return errors
+
+
+def cmd_restore(args):
+    manifest_path, manifest = load_manifest(args.backup_dir)
+    backup_dir = os.path.dirname(manifest_path)
+    images = os.path.join(backup_dir, "images")
+
+    only = set(x for x in (args.only or "").split(",") if x)
+    entries = [e for e in manifest["entries"] if e.get("kind") == "partition"]
+    gpt_entries = [e for e in manifest["entries"]
+                   if e.get("kind") in ("gpt_main", "gpt_backup")]
+    if only:
+        entries = [e for e in entries if e["label"] in only]
+        if not entries:
+            die("--only matched no partition in %s" % manifest_path)
+
+    entries.sort(key=order_key)
+    gpt_entries.sort(key=lambda e: (0 if e["kind"] == "gpt_main" else 1,
+                                    int(e["lun"])))
+
+    todo = []
+    if args.with_gpt:
+        todo.extend(gpt_entries)
+    todo.extend(entries)
+
+    problems = []
+    for entry in todo:
+        path = os.path.join(images, entry["file"])
+        if not os.path.isfile(path):
+            problems.append("missing %s" % path)
+        elif os.path.getsize(path) != int(entry["bytes"]):
+            problems.append("size mismatch %s (%d != %d)"
+                            % (path, os.path.getsize(path), entry["bytes"]))
+
+    total = sum(int(e["bytes"]) for e in todo)
+    print("Restore plan for %s (%s)"
+          % (manifest.get("market_name"), manifest.get("device")))
+    print("  backup       : %s" % backup_dir)
+    print("  entries      : %d%s"
+          % (len(todo), " (GPT included)" if args.with_gpt else ""))
+    print("  total bytes  : %s" % human_bytes(total))
+    print("  backup date  : %s" % manifest.get("created"))
+    print("  chip serial  : %s" % manifest.get("chip_serial"))
+    if args.dry_run:
+        for entry in todo:
+            print("  LUN%-2d %-28s sector %-10d %8s"
+                  % (entry["lun"], entry["label"], entry["start"],
+                     human_bytes(entry["bytes"])))
+        if problems:
+            print("\nWARNING: backup set is incomplete:")
+            for problem in problems:
+                print("  " + problem)
+        return 0
+
+    if problems:
+        print("Backup set is incomplete:")
+        for problem in problems:
+            print("  " + problem)
+        die("refusing to restore from an incomplete backup.")
+
+    if not args.yes:
+        die("refusing to write without --yes. Re-run with --yes when ready.")
+
+    check_loader(args)
+    api = connect(args)
+    try:
+        vip = None
+        try:
+            import vipmap
+            vip = vipmap.VipMap(loader_paths(args)[2])
+        except Exception as err:  # pylint: disable=broad-except
+            print("WARN: could not parse the VIP digest table: %s" % err)
+
+        try:
+            live_serial = firehose(api).serial
+        except Exception:
+            live_serial = None
+        wanted_serial = manifest.get("chip_serial")
+        if (not args.force and wanted_serial is not None
+                and live_serial is not None):
+            if int(live_serial) != int(wanted_serial):
+                die("chip serial mismatch: device=%s backup=%s "
+                    "(use --force to override)" % (live_serial, wanted_serial))
+
+        if not args.force and not args.with_gpt:
+            errors = check_gpt(manifest, api)
+            if errors:
+                print("Live GPT does not match the backup's layout:")
+                for error in errors:
+                    print("  ERROR " + error)
+                die("aborting before writing. Use --force only if you are sure.")
+
+        started = time.time()
+        failures, protected = [], []
+        for index, entry in enumerate(todo, 1):
+            path = os.path.join(images, entry["file"])
+            label = entry_label(entry)
+            print("  [%d/%d] write %-24s LUN%d sector %-10d %8s"
+                  % (index, len(todo), entry["label"], entry["lun"],
+                     entry["start"], human_bytes(entry["bytes"])))
+            ok, reason = write_range(
+                api, int(entry["lun"]), int(entry["start"]),
+                int(entry["sectors"]), path, label, vip)
+            if not ok:
+                if reason == "protected":
+                    protected.append(entry["label"])
+                    print("    write-protected by the VIP digest; "
+                          "keeping the factory copy")
+                else:
+                    failures.append(entry["label"])
+                    print("    FAILED")
+
+        if args.verify:
+            print("\nVerifying (reading everything back) ...")
+            verify_dir = os.path.join(backup_dir, ".verify")
+            os.makedirs(verify_dir, exist_ok=True)
+            try:
+                for index, entry in enumerate(todo, 1):
+                    if entry["label"] in protected:
+                        continue
+                    path = os.path.join(images, entry["file"])
+                    tmp = os.path.join(
+                        verify_dir, "lun%d_%s.bin"
+                        % (int(entry["lun"]), entry["label"]))
+                    label = entry_label(entry)
+                    ok = read_range(api, int(entry["lun"]), int(entry["start"]),
+                                    int(entry["sectors"]), tmp, label, vip)
+                    if not ok:
+                        failures.append(entry["label"] + " (readback)")
+                        continue
+                    if sha256_file(tmp) != entry["sha256"]:
+                        failures.append(entry["label"] + " (sha mismatch)")
+                        print("    MISMATCH %s" % entry["label"])
+                    else:
+                        print("    ok %-24s" % entry["label"])
+                    safe_rm(tmp)
+            finally:
+                safe_rm(verify_dir)
+
+        if args.reset and not failures:
+            print("\nSending reset ...")
+            try:
+                api.reset()
+            except Exception as err:  # pylint: disable=broad-except
+                print("  reset failed: %s" % err)
+
+        print("\nDone in %.1f s" % (time.time() - started))
+        if protected:
+            print("Write-protected (factory copy kept): %s"
+                  % ", ".join(protected))
+        if failures:
+            print("FAILED: %s" % ", ".join(failures))
+            return 1
+        print("All requested partitions restored.")
+        return 0
+    finally:
+        try:
+            api.deinit()
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------------------
+# erase userdata
+# ---------------------------------------------------------------------------
+
+def cmd_erase_userdata(args):
+    if args.dry_run:
+        extra = " and metadata" if args.include_metadata else ""
+        print("Dry run: would read the live GPT and erase userdata%s." % extra)
+        print("Nothing was connected or erased. Re-run with --yes to do it.")
+        return 0
+
+    check_loader(args)
+    api = connect(args)
+    try:
+        vip = None
+        try:
+            import vipmap
+            vip = vipmap.VipMap(loader_paths(args)[2])
+        except Exception as err:  # pylint: disable=broad-except
+            print("WARN: could not parse the VIP digest table: %s" % err)
+
+        print("\nReading live GPT ...")
+        live = {}
+        for lun in range(6):
+            _data, gpt = read_gpt(api, lun)
+            live[lun] = gpt
+            if gpt is None:
+                die("LUN %d: could not read the live GPT. Nothing was erased." % lun)
+
+        targets = []
+        for wanted in (["userdata"] + (["metadata"] if args.include_metadata else [])):
+            found = None
+            for lun in range(6):
+                gpt = live.get(lun)
+                if gpt is not None and wanted in gpt.partentries:
+                    found = (lun, gpt.partentries[wanted])
+                    break
+            if found is None:
+                if wanted == "userdata":
+                    die("userdata partition not found in the live GPT.")
+                print("  WARN: %s partition not found; skipping" % wanted)
+                continue
+            targets.append((wanted, found[0], found[1]))
+
+        print("Erase targets:")
+        for name, lun, part in targets:
+            print("  %-12s LUN%d sector %-10d %s"
+                  % (name, lun, int(part.sector), human_bytes(int(part.sectors) * SECTOR)))
+
+        if args.dry_run:
+            return 0
+        if not args.yes:
+            die("refusing to erase without --yes. This destroys user data.")
+
+        failures = []
+        for name, lun, part in targets:
+            print("  erasing %s (LUN%d, %d sectors) ..."
+                  % (name, lun, int(part.sectors)))
+            ok, reason = erase_range(api, lun, int(part.sector),
+                                     int(part.sectors), name, vip)
+            if not ok:
+                failures.append(name)
+                print("    FAILED (%s)" % reason)
+            else:
+                print("    erased")
+
+        if args.reset and not failures:
+            print("\nSending reset ...")
+            try:
+                api.reset()
+            except Exception as err:  # pylint: disable=broad-except
+                print("  reset failed: %s" % err)
+
+        if failures:
+            print("FAILED: %s" % ", ".join(failures))
+            return 1
+        print("User data erased. Android will recreate userdata on next boot.")
+        return 0
+    finally:
+        try:
+            api.deinit()
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------------------
+# offline commands
+# ---------------------------------------------------------------------------
+
+def cmd_verify(args):
+    manifest_path, manifest = load_manifest(args.backup_dir)
+    backup_dir = os.path.dirname(manifest_path)
+    images = os.path.join(backup_dir, "images")
+    only = set(x for x in (args.only or "").split(",") if x)
+    entries = manifest["entries"]
+    if only:
+        entries = [e for e in entries if e["label"] in only]
+        if not entries:
+            die("--only matched no entry in %s" % manifest_path)
+
+    bad = []
+    total = 0
+    for index, entry in enumerate(entries, 1):
+        path = os.path.join(images, entry["file"])
+        total += int(entry["bytes"])
+        if not os.path.isfile(path):
+            bad.append("%s: missing" % entry["label"])
+            print("  MISSING %s" % path)
+            continue
+        size = os.path.getsize(path)
+        if size != int(entry["bytes"]):
+            bad.append("%s: size %d != %d" % (entry["label"], size, entry["bytes"]))
+            print("  BAD SIZE %s" % entry["label"])
+            continue
+        if args.quick:
+            if index % 16 == 0 or index == len(entries):
+                print("  checked %d/%d" % (index, len(entries)))
+            continue
+        digest = sha256_file(path)
+        if digest != entry["sha256"]:
+            bad.append("%s: sha256 mismatch" % entry["label"])
+            print("  MISMATCH %s" % entry["label"])
+        elif index % 16 == 0 or index == len(entries):
+            print("  ok %d/%d" % (index, len(entries)))
+
+    print("\nBackup: %s" % backup_dir)
+    print("  files  : %d" % len(entries))
+    print("  bytes  : %s" % human_bytes(total))
+    if bad:
+        print("  RESULT : FAIL (%d problems)" % len(bad))
+        for problem in bad:
+            print("    " + problem)
+        return 1
+    print("  RESULT : OK")
+    return 0
+
+
+def cmd_info(args):
+    manifest_path, manifest = load_manifest(args.backup_dir)
+    backup_dir = os.path.dirname(manifest_path)
+    entries = manifest["entries"]
+    partitions = [e for e in entries if e.get("kind") == "partition"]
+    gpts = [e for e in entries if e.get("kind", "").startswith("gpt_")]
+    total = sum(int(e["bytes"]) for e in entries)
+    print("Backup: %s" % backup_dir)
+    print("  device       : %s (%s)" % (manifest.get("market_name"),
+                                        manifest.get("device")))
+    print("  codename     : %s" % manifest.get("codename"))
+    print("  platform     : %s" % manifest.get("platform"))
+    print("  created      : %s" % manifest.get("created"))
+    print("  chip serial  : %s" % manifest.get("chip_serial"))
+    print("  source OTA   : %s" % manifest.get("source_ota"))
+    print("  entries      : %d (%d partitions + %d GPT regions)"
+          % (len(entries), len(partitions), len(gpts)))
+    print("  total bytes  : %s" % human_bytes(total))
+    print("  failures     : %s" % (", ".join(manifest.get("failures") or []) or "none"))
+    print("  LUN totals   :")
+    for lun, sectors in sorted(manifest.get("totalsectors", {}).items(),
+                               key=lambda kv: int(kv[0])):
+        print("    LUN%s: %d sectors (%s)" % (lun, sectors,
+                                              human_bytes(int(sectors) * SECTOR)))
+    return 0
+
+
+def cmd_doctor(args):
+    ok = True
+    print("OPD2403 toolkit %s" % VERSION)
+    print("  python      : %s" % sys.version.split()[0])
+    print("  script      : %s" % os.path.abspath(__file__))
+
+    try:
+        edl_dir = _find_edl_dir(args.edl_dir)
+        print("  EDL checkout: %s" % edl_dir)
+    except SystemExit:
+        print("  EDL checkout: NOT FOUND")
+        return 1
+
+    try:
+        _api_mod, _fh_mod, fc_mod, vipfirehose = load_edl(edl_dir)
+        patched = fc_mod.firehose is vipfirehose.firehose
+        print("  VIP runtime : %s" % ("OK" if patched else "FAILED"))
+        if not patched:
+            ok = False
+    except Exception as err:  # pylint: disable=broad-except
+        print("  VIP runtime : FAILED (%s)" % err)
+        ok = False
+
+    directory, programmer, digest, sign = loader_paths(args)
+    print("  loader dir  : %s" % directory)
+    for name, path in (("programmer", programmer), ("digest", digest),
+                       ("signature", sign)):
+        if os.path.isfile(path) and os.path.getsize(path) > 0:
+            print("    %-10s: OK (%s)" % (name, human_bytes(os.path.getsize(path))))
+        else:
+            print("    %-10s: MISSING %s" % (name, path))
+            ok = False
+
+    plan_path = os.path.abspath(args.plan)
+    if os.path.isfile(plan_path):
+        try:
+            plan = load_json(plan_path)
+            print("  plan        : OK (%d partitions)" % len(plan["partitions"]))
+        except Exception as err:  # pylint: disable=broad-except
+            print("  plan        : BAD (%s)" % err)
+            ok = False
+    else:
+        print("  plan        : MISSING %s" % plan_path)
+        ok = False
+
+    manifest_path = os.path.join(os.path.abspath(args.backup_dir), "manifest.json")
+    if os.path.isfile(manifest_path):
+        try:
+            manifest = load_json(manifest_path)
+            print("  backup      : OK (%d entries, %s)"
+                  % (len(manifest["entries"]),
+                     human_bytes(sum(int(e["bytes"]) for e in manifest["entries"]))))
+        except Exception as err:  # pylint: disable=broad-except
+            print("  backup      : BAD (%s)" % err)
+            ok = False
+    else:
+        print("  backup      : not present yet (%s)" % manifest_path)
+
+    try:
+        import usb.core
+        device = usb.core.find(idVendor=int(args.vid, 16), idProduct=int(args.pid, 16))
+        if device is None:
+            print("  USB device  : not connected (%s:%s)" % (args.vid, args.pid))
+        else:
+            print("  USB device  : FOUND (%s:%s)" % (args.vid, args.pid))
+    except Exception as err:  # pylint: disable=broad-except
+        print("  USB device  : could not query (%s)" % err)
+
+    print("\nResult: %s" % ("OK" if ok else "PROBLEMS FOUND"))
+    return 0 if ok else 1
+
+
+# ---------------------------------------------------------------------------
+# argument parsing
+# ---------------------------------------------------------------------------
+
+def add_common(parser):
+    parser.add_argument("--edl-dir", default=None,
+                        help="path to the unmodified bkerler/edl checkout "
+                             "(default: $EDL_DIR, ./edl, /root/edl)")
+    parser.add_argument("--loader-dir", default=DEFAULT_LOADER_DIR,
+                        help="directory with the programmer, digest and signature "
+                             "(default: %(default)s)")
+    parser.add_argument("--programmer", default=None,
+                        help="programmer filename inside --loader-dir "
+                             "(default: %s)" % PROGRAMMER_NAME)
+    parser.add_argument("--digest", default=None,
+                        help="signed digest filename inside --loader-dir "
+                             "(default: %s)" % DIGEST_NAME)
+    parser.add_argument("--sign", default=None,
+                        help="signature filename inside --loader-dir "
+                             "(default: %s)" % SIGN_NAME)
+    parser.add_argument("--backup-dir", default=DEFAULT_BACKUP_DIR,
+                        help="backup directory (default: %(default)s)")
+    parser.add_argument("--plan", default=DEFAULT_PLAN,
+                        help="partition plan JSON (default: %(default)s)")
+    parser.add_argument("--vid", default="05c6",
+                        help="USB vendor id in hex (default: %(default)s)")
+    parser.add_argument("--pid", default="9008",
+                        help="USB product id in hex (default: %(default)s)")
+    parser.add_argument("--debug", action="store_true",
+                        help="enable EDL debug logging (writes log.txt)")
+
+
+def build_parser():
+    common = argparse.ArgumentParser(add_help=False)
+    add_common(common)
+
+    parser = argparse.ArgumentParser(
+        prog="opd2403.py",
+        description="OnePlus Pad 2 (OPD2403) EDL backup/restore toolkit. "
+                    "Uses a normal unmodified bkerler/edl checkout and installs "
+                    "the OPPO VIP handshake at runtime.",
+        epilog="Examples:\n"
+               "  opd2403.py doctor\n"
+               "  opd2403.py backup --dry-run\n"
+               "  opd2403.py backup\n"
+               "  opd2403.py verify\n"
+               "  opd2403.py restore --dry-run\n"
+               "  opd2403.py restore --yes\n"
+               "  opd2403.py restore --yes --with-gpt\n"
+               "  opd2403.py erase-userdata --yes\n"
+               "\nPut the three leaked OPPO files in ./loader and the backup in "
+               "./backup (see loader/README.md and backup/README.md).",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        parents=[common])
+    parser.add_argument("--version", action="version", version=VERSION)
+    sub = parser.add_subparsers(dest="command", metavar="command")
+
+    p = sub.add_parser("backup", parents=[common],
+                       help="read boot-critical partitions and GPT copies",
+                       description="Read the boot-critical partitions and both GPT "
+                                   "copies into --backup-dir. Read-only: never "
+                                   "programs or erases.")
+    p.add_argument("--dry-run", action="store_true",
+                   help="print the plan without connecting")
+    p.add_argument("--only", default="",
+                   help="comma separated partition labels (GPT is always dumped)")
+    p.add_argument("--no-resume", action="store_true",
+                   help="re-dump files even if a correct-size file exists")
+    p.add_argument("--force", action="store_true",
+                   help="continue even if the live GPT differs from the stock plan")
+    p.set_defaults(func=cmd_backup)
+
+    p = sub.add_parser("restore", parents=[common],
+                       help="write a backup back to the tablet",
+                       description="Write the backup in --backup-dir. Requires --yes.")
+    p.add_argument("--yes", action="store_true", help="really write to the device")
+    p.add_argument("--with-gpt", action="store_true",
+                   help="rewrite the primary and backup GPT first")
+    p.add_argument("--only", default="",
+                   help="comma separated partition labels")
+    p.add_argument("--verify", action="store_true",
+                   help="read everything back and compare sha256")
+    p.add_argument("--reset", action="store_true",
+                   help="send a firehose reset at the end")
+    p.add_argument("--force", action="store_true",
+                   help="skip the chip serial and GPT layout checks")
+    p.add_argument("--dry-run", action="store_true",
+                   help="print the plan without connecting")
+    p.set_defaults(func=cmd_restore)
+
+    p = sub.add_parser("erase-userdata", parents=[common],
+                       help="erase userdata (optionally metadata)",
+                       description="Erase userdata on the tablet. Requires --yes.")
+    p.add_argument("--yes", action="store_true", help="really erase")
+    p.add_argument("--include-metadata", action="store_true",
+                   help="also erase the metadata partition")
+    p.add_argument("--reset", action="store_true",
+                   help="send a firehose reset at the end")
+    p.add_argument("--dry-run", action="store_true",
+                   help="print the erase targets without connecting")
+    p.set_defaults(func=cmd_erase_userdata)
+
+    p = sub.add_parser("verify", parents=[common],
+                       help="verify backup files offline (sha256)",
+                       description="Verify every file listed in manifest.json.")
+    p.add_argument("--only", default="", help="comma separated labels")
+    p.add_argument("--quick", action="store_true", help="check sizes only")
+    p.set_defaults(func=cmd_verify)
+
+    p = sub.add_parser("info", parents=[common],
+                       help="show what is in a backup",
+                       description="Print manifest summary without touching the device.")
+    p.set_defaults(func=cmd_info)
+
+    p = sub.add_parser("doctor", parents=[common],
+                       help="check EDL, loader files and USB state",
+                       description="Check the local setup without connecting to the tablet.")
+    p.set_defaults(func=cmd_doctor)
+
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not getattr(args, "command", None):
+        parser.print_help()
+        return 2
+    try:
+        return args.func(args)
+    except KeyboardInterrupt:
+        eprint("\ninterrupted")
+        return 130
+    except SystemExit:
+        raise
+    except Exception as err:  # pylint: disable=broad-except
+        eprint("error: %s" % err)
+        if getattr(args, "debug", False):
+            import traceback
+            traceback.print_exc()
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
