@@ -873,6 +873,9 @@ def cmd_restore(args):
                 api, int(entry["lun"]), int(entry["start"]),
                 int(entry["sectors"]), path, label, vip)
             if not ok:
+                if entry.get("kind", "").startswith("gpt_"):
+                    die("GPT write failed (%s); aborting before partition writes."
+                        % entry["label"])
                 if reason == "protected":
                     protected.append(entry["label"])
                     print("    write-protected by the VIP digest; "
