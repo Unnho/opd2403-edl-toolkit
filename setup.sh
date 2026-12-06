@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Authors: Ahaan (Unnho), OpenCode
 # Create a virtualenv with the dependencies of an unmodified bkerler/edl
 # checkout.  The checkout itself is not modified.
 set -euo pipefail

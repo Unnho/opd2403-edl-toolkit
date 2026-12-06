@@ -17,5 +17,6 @@ backup/
 Do not edit the manifest. The images contain device-unique key material; keep
 this directory private.
 
-The repository ships this directory empty (`.gitkeep`) because the images are
-large and sensitive. The release ZIP contains the real backup.
+The repository and the release ZIP ship this directory empty because the images
+are large and device-specific. Run `opd2403.py backup` to fill it with your own
+tablet's images. A backup is only valid for the unit it was taken from.

@@ -9,8 +9,8 @@ OPPO_8Gen3_Sign.bin                            signature
 ```
 
 They are not committed to the repository (proprietary/leaked material). The
-release ZIP built from the completed backup contains them so a restore works
-out of the box.
+release ZIP contains them so the toolkit works out of the box. No backup images
+are included in the release; run `backup` on your own tablet.
 
 The script accepts different filenames with `--programmer`, `--digest` and
 `--sign`.

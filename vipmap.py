@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Authors: Ahaan (Unnho), OpenCode
 """Map OPPO/OnePlus VIP digest entries to (lun, start, sectors) access labels.
 
 The signed digest table (Digest.elf) is the access list a VIP-protected

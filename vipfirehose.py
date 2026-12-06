@@ -8,6 +8,8 @@
 # installs this class over edlclient's class at runtime, so the user's EDL
 # checkout is never modified on disk.
 #
+# Authors: Ahaan (Unnho), OpenCode
+#
 # (c) B.Kerler 2018-2024 under GPLv3 license
 # If you use my code, make sure you refer to my name
 #

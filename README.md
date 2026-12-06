@@ -12,6 +12,15 @@ checkout**. It never edits `edl.py`, `api.py`, `firehose.py` or any other EDL
 file. The OPPO/OnePlus `EnableVip` handshake is installed **at runtime** from
 `vipfirehose.py`, which is imported by `opd2403.py`.
 
+## Authors
+
+- **Ahaan (Unnho)** — project owner, device testing, requirements, EDL
+  procedure and release packaging.
+- **OpenCode** — implementation, VIP firehose extension, backup/restore tooling
+  and documentation.
+
+See `AUTHORS.md`.
+
 ---
 
 ## Directory layout
@@ -35,7 +44,9 @@ loader/OPPO_8Gen3_Sign.bin
 ```
 
 `loader/` and `backup/` are the two directories you copy around. The repository
-ships them as placeholders; the release ZIP contains the real files.
+ships them as placeholders. The release ZIP contains the toolkit and the three
+signed loader files; it does **not** contain a backup. Run `backup` on your own
+tablet to create `backup/images/`.
 
 ---
 

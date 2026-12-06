@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# Authors: Ahaan (Unnho), OpenCode
 """OPD2403 (OnePlus Pad 2) EDL toolkit.
 
 One command for the whole lifecycle of a boot-critical backup:
