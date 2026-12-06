@@ -75,7 +75,7 @@ The script also works when `edlclient` is not installed: it inserts the
 ## Entering EDL mode
 
 1. Power the tablet off.
-2. Hold **Volume Down**.
+2. Hold **Volume Down+Volume Up**.
 3. Plug in USB.
 4. The tablet appears as `05c6:9008`.
 
