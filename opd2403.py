@@ -18,7 +18,9 @@ One command for the whole lifecycle of a boot-critical or full backup:
 partitions.  `--full` additionally backs up the system userspace partitions
 (super, rawdump, logdump and every other GPT entry) but deliberately skips
 userdata; it can still be tens of gigabytes.  `userdata` and `devinfo` are
-never touched unless `--userdata` / `--dinfo` is passed explicitly.
+never backed up or restored unless `--userdata` / `--dinfo` is passed
+explicitly.  `persist` is backed up normally but is opt-in for restore:
+pass `--persist` to write it.
 
 The toolkit never edits the bkerler/edl checkout.  It imports the normal,
 unmodified edlclient package and installs the OPPO/OnePlus "EnableVip"
@@ -48,11 +50,12 @@ import sys
 import time
 import types
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 SECTOR = 4096
 
 DEVINFO_LABEL = "devinfo"
 USERDATA_LABEL = "userdata"
+PERSIST_LABEL = "persist"
 SCOPE_CRITICAL = "critical"
 SCOPE_USER = "user"
 SCOPE_DEVICE = "device"
@@ -91,6 +94,7 @@ def eprint(*args, **kwargs):
 
 
 def die(message, code=2):
+    sys.stdout.flush()
     eprint("error: %s" % message)
     raise SystemExit(code)
 
@@ -113,6 +117,17 @@ def sha256_file(path, chunk=4 * 1024 * 1024):
                 break
             h.update(block)
     return h.hexdigest()
+
+
+def file_is_zero(path, chunk=1024 * 1024):
+    """True when a file contains only zero bytes (used for persist safety)."""
+    with open(path, "rb") as f:
+        while True:
+            block = f.read(chunk)
+            if not block:
+                return True
+            if block.strip(b"\x00"):
+                return False
 
 
 def safe_rm(path):
@@ -347,6 +362,10 @@ def is_userdata(entry):
     return entry.get("label") == USERDATA_LABEL or entry_scope(entry) == SCOPE_DATA
 
 
+def is_persist(entry):
+    return entry.get("label") == PERSIST_LABEL
+
+
 def find_live_part(live, label):
     """Find a partition by label in the live GPT map."""
     for lun in sorted(live, key=int):
@@ -382,11 +401,14 @@ def _part_dict(lun, label, start, sectors, file_path=None, scope=SCOPE_CRITICAL)
     }
 
 
-def _check_opt_in(only, include_devinfo, include_userdata):
+def _check_opt_in(only, include_devinfo, include_userdata,
+                  include_persist=False):
     if only and DEVINFO_LABEL in only and not include_devinfo:
         die("devinfo is excluded by default; add --dinfo to include it.")
     if only and USERDATA_LABEL in only and not include_userdata:
         die("userdata is excluded by default; add --userdata to include it.")
+    if only and PERSIST_LABEL in only and not include_persist:
+        die("persist is excluded by default; add --persist to include it.")
 
 
 def _part_scope(lun, name, critical_keys):
@@ -996,6 +1018,28 @@ def entry_label(entry):
     return entry["label"]
 
 
+def entry_key(entry):
+    """Identity of an entry; labels alone are not unique (last_parti)."""
+    return (int(entry["lun"]), entry_label(entry))
+
+
+def check_source_hashes(entries, images):
+    """Hash the selected source images and return the ones that do not match."""
+    bad = []
+    for index, entry in enumerate(entries, 1):
+        path = os.path.join(images, entry["file"])
+        print("  [%d/%d] %-24s LUN%d  "
+              % (index, len(entries), entry_label(entry), entry["lun"]),
+              end="", flush=True)
+        actual = sha256_file(path)
+        if actual != entry["sha256"]:
+            bad.append((entry, actual))
+            print("MISMATCH")
+        else:
+            print("ok")
+    return bad
+
+
 def order_key(entry):
     return (LUN_ORDER.get(int(entry["lun"]), 9), int(entry["start"]))
 
@@ -1044,6 +1088,17 @@ def verify_entry(api, entry, vip, tmpdir, chunk_sectors=16384):
     start = int(entry["start"])
     lun = int(entry["lun"])
     label = entry_label(entry)
+    if entry.get("kind") == "gpt_main":
+        # dump_one uses cmd_read, but the primary GPT is normally read with
+        # get_gpt (the same path the backup used).  Compare that data instead.
+        data, gpt = read_gpt(api, lun)
+        if gpt is None or not data:
+            return False, "GPT readback"
+        if len(data) != int(entry["bytes"]):
+            return False, "GPT size mismatch"
+        if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+            return False, "sha mismatch"
+        return True, None
     tmp = os.path.join(tmpdir, "readback.bin")
     try:
         for offset in range(0, sectors, chunk_sectors):
@@ -1074,12 +1129,22 @@ def cmd_restore(args):
     mode = getattr(args, "mode", "critical")
     include_devinfo = bool(getattr(args, "dinfo", False))
     include_userdata = bool(getattr(args, "userdata", False))
+    include_persist = bool(getattr(args, "persist", False))
     only = set(x for x in (args.only or "").split(",") if x)
-    all_entries = [e for e in manifest["entries"] if e.get("kind") == "partition"]
+    all_entries = [e for e in manifest["entries"]
+                   if e.get("kind", "partition") == "partition"]
     gpt_entries = [e for e in manifest["entries"]
                    if e.get("kind") in ("gpt_main", "gpt_backup")]
 
-    _check_opt_in(only, include_devinfo, include_userdata)
+    required = ("lun", "start", "sectors", "bytes", "file", "sha256")
+    for entry in all_entries + gpt_entries:
+        missing = [key for key in required if key not in entry]
+        if missing:
+            die("manifest entry %r LUN%s is missing %s; the backup is damaged."
+                % (entry.get("label", "?"), entry.get("lun", "?"),
+                   ", ".join(missing)))
+
+    _check_opt_in(only, include_devinfo, include_userdata, include_persist)
 
     if only:
         entries = [e for e in all_entries if e["label"] in only]
@@ -1092,10 +1157,13 @@ def cmd_restore(args):
 
     has_devinfo = any(is_devinfo(e) for e in all_entries)
     has_userdata = any(is_userdata(e) for e in all_entries)
+    has_persist = any(is_persist(e) for e in all_entries)
     if not include_devinfo:
         entries = [e for e in entries if not is_devinfo(e)]
     if not include_userdata:
         entries = [e for e in entries if not is_userdata(e)]
+    if not include_persist:
+        entries = [e for e in entries if not is_persist(e)]
 
     entries.sort(key=order_key)
     gpt_entries.sort(key=lambda e: (0 if e["kind"] == "gpt_main" else 1,
@@ -1123,6 +1191,9 @@ def cmd_restore(args):
           % (manifest.get("backup_mode") or "critical (legacy)"))
     print("  restore mode : %s%s"
           % (mode, " (--only)" if only else ""))
+    print("  source check : %s"
+          % ("skipped (--skip-source-check)" if args.skip_source_check
+             else "sha256 before writing"))
     print("  entries      : %d%s"
           % (len(todo), " (GPT included)" if args.with_gpt else ""))
     if not args.with_gpt:
@@ -1130,16 +1201,54 @@ def cmd_restore(args):
     print("  total bytes  : %s" % human_bytes(total))
     print("  backup date  : %s" % manifest.get("created"))
     print("  chip serial  : %s" % manifest.get("chip_serial"))
+    recorded_failures = manifest.get("failures") or []
+    if recorded_failures:
+        print("  WARNING      : backup recorded failed reads: %s"
+              % ", ".join(str(x) for x in recorded_failures))
+        print("                 selected entries are still hash-checked")
     if mode == "full" and not only:
         if any(entry_scope(e) == SCOPE_USER for e in entries):
             print("  WARNING      : full restore overwrites super and other")
             print("                 system userspace partitions")
         if any(is_userdata(e) for e in entries):
             print("  WARNING      : full restore overwrites userdata (--userdata)")
+    devinfo_selected = any(is_devinfo(e) for e in entries)
+    userdata_selected = any(is_userdata(e) for e in entries)
     if has_devinfo and not include_devinfo:
         print("  devinfo      : skipped (use --dinfo to restore it)")
+    elif include_devinfo and devinfo_selected:
+        print("  devinfo      : INCLUDED (--dinfo)")
+    elif include_devinfo and not has_devinfo:
+        print("  devinfo      : not present in this backup")
+    elif include_devinfo:
+        print("  devinfo      : skipped (not selected by --only)")
     if has_userdata and not include_userdata:
         print("  userdata     : skipped (use --userdata to restore it)")
+    elif include_userdata and userdata_selected:
+        print("  userdata     : INCLUDED (--userdata)")
+    elif include_userdata and not has_userdata:
+        print("  userdata     : not present in this backup")
+    elif include_userdata:
+        print("  userdata     : skipped (not selected by --only)")
+    persist_selected = any(is_persist(e) for e in entries)
+    if has_persist and not include_persist:
+        print("  persist      : skipped (use --persist to restore it)")
+    elif include_persist and persist_selected:
+        print("  persist      : INCLUDED (--persist)")
+    elif include_persist and has_persist:
+        print("  persist      : skipped (not selected by --only)")
+    elif include_persist:
+        print("  persist      : not present in this backup")
+    if persist_selected:
+        print("  WARNING      : persist holds device-unique calibration data")
+    persist_zero = False
+    persist_entry = next((e for e in entries if is_persist(e)), None)
+    if persist_entry is not None:
+        persist_path = os.path.join(images, persist_entry["file"])
+        if os.path.isfile(persist_path):
+            persist_zero = file_is_zero(persist_path)
+            if persist_zero:
+                print("  WARNING      : persist image is all zero")
     if args.dry_run:
         for entry in todo:
             print("  LUN%-2d %-28s sector %-10d %8s"
@@ -1159,6 +1268,21 @@ def cmd_restore(args):
 
     if not args.yes:
         die("refusing to write without --yes. Re-run with --yes when ready.")
+
+    if persist_zero and not args.force:
+        die("persist image is all zero; refusing to write it without --force.")
+
+    if not args.skip_source_check:
+        print("\nChecking backup source hashes before writing ...")
+        bad_hashes = check_source_hashes(todo, images)
+        if bad_hashes:
+            for entry, actual in bad_hashes:
+                print("  MISMATCH %-24s LUN%d expected %s got %s"
+                      % (entry_label(entry), entry["lun"], entry["sha256"],
+                         actual))
+            die("backup image hash mismatch; refusing to write. Run "
+                "`verify` and make a fresh backup, or use "
+                "--skip-source-check if you really mean it.")
 
     check_loader(args)
     api = connect(args)
@@ -1191,27 +1315,29 @@ def cmd_restore(args):
                 die("aborting before writing. Use --force only if you are sure.")
 
         started = time.time()
-        failures, protected = [], []
+        failures, protected = [], set()
         for index, entry in enumerate(todo, 1):
             path = os.path.join(images, entry["file"])
             label = entry_label(entry)
             print("  [%d/%d] write %-24s LUN%d sector %-10d %8s"
-                  % (index, len(todo), entry["label"], entry["lun"],
+                  % (index, len(todo), label, entry["lun"],
                      entry["start"], human_bytes(entry["bytes"])))
             ok, reason = write_range(
                 api, int(entry["lun"]), int(entry["start"]),
                 int(entry["sectors"]), path, label, vip)
             if not ok:
                 if entry.get("kind", "").startswith("gpt_"):
-                    die("GPT write failed (%s); aborting before partition writes."
-                        % entry["label"])
+                    die("GPT write failed (%s, LUN%d, %s); aborting before "
+                        "partition writes."
+                        % (label, entry["lun"], reason))
                 if reason == "protected":
-                    protected.append(entry["label"])
+                    protected.add(entry_key(entry))
                     print("    write-protected by the VIP digest; "
                           "keeping the factory copy")
                 else:
-                    failures.append(entry["label"])
-                    print("    FAILED")
+                    failures.append("%s (LUN%d: %s)"
+                                    % (label, entry["lun"], reason))
+                    print("    FAILED (%s)" % reason)
 
         if args.verify:
             print("\nVerifying (reading everything back) ...")
@@ -1219,14 +1345,18 @@ def cmd_restore(args):
             os.makedirs(verify_dir, exist_ok=True)
             try:
                 for index, entry in enumerate(todo, 1):
-                    if entry["label"] in protected:
+                    if entry_key(entry) in protected:
                         continue
                     ok, why = verify_entry(api, entry, vip, verify_dir)
                     if not ok:
-                        failures.append(entry["label"] + " (%s)" % why)
-                        print("    FAILED %s (%s)" % (entry["label"], why))
+                        failures.append("%s (LUN%d: %s)"
+                                        % (entry_label(entry), entry["lun"],
+                                           why))
+                        print("    FAILED %s LUN%d (%s)"
+                              % (entry_label(entry), entry["lun"], why))
                     else:
-                        print("    ok %-24s" % entry["label"])
+                        print("    ok %-24s LUN%d"
+                              % (entry_label(entry), entry["lun"]))
             finally:
                 safe_rm(verify_dir)
 
@@ -1240,7 +1370,8 @@ def cmd_restore(args):
         print("\nDone in %.1f s" % (time.time() - started))
         if protected:
             print("Write-protected (factory copy kept): %s"
-                  % ", ".join(protected))
+                  % ", ".join("%s LUN%d" % (label, lun)
+                              for lun, label in sorted(protected)))
         if failures:
             print("FAILED: %s" % ", ".join(failures))
             return 1
@@ -1591,7 +1722,7 @@ def deep_verify(manifest, images, check_entries=None):
 
     counts = {}
     for entry in check_entries:
-        if entry.get("kind") != "partition":
+        if entry.get("kind", "partition") != "partition":
             continue
         label = entry["label"]
         path = os.path.join(images, entry["file"])
@@ -1693,7 +1824,8 @@ def cmd_info(args):
     manifest_path, manifest = load_manifest(args.backup_dir)
     backup_dir = os.path.dirname(manifest_path)
     entries = manifest["entries"]
-    partitions = [e for e in entries if e.get("kind") == "partition"]
+    partitions = [e for e in entries
+                  if e.get("kind", "partition") == "partition"]
     gpts = [e for e in entries if e.get("kind", "").startswith("gpt_")]
     total = sum(int(e["bytes"]) for e in entries)
     counts = {}
@@ -1906,17 +2038,24 @@ def build_parser():
                             "(default)")
     group.add_argument("--full", dest="mode", action="store_const",
                        const="full",
-                       help="restore every entry except userdata and devinfo")
+                       help="restore every entry except persist, userdata and "
+                            "devinfo")
     p.add_argument("--dinfo", action="store_true",
                    help="also restore devinfo (excluded by default)")
     p.add_argument("--userdata", action="store_true",
                    help="also restore userdata (excluded by default)")
+    p.add_argument("--persist", action="store_true",
+                   help="also restore persist calibration data (excluded by "
+                        "default)")
     p.add_argument("--with-gpt", action="store_true",
                    help="rewrite the primary and backup GPT first")
     p.add_argument("--only", default="",
                    help="comma separated partition labels (overrides mode)")
     p.add_argument("--verify", action="store_true",
                    help="read everything back and compare sha256")
+    p.add_argument("--skip-source-check", action="store_true",
+                   help="do not sha256 the source images before writing "
+                        "(not recommended)")
     p.add_argument("--reset", action="store_true",
                    help="send a firehose reset at the end")
     p.add_argument("--force", action="store_true",

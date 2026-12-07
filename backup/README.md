@@ -18,8 +18,10 @@ this is about 19 GiB. `userdata` and `devinfo` are excluded unless `--userdata`
 or `--dinfo` is passed.
 
 `opd2403.py restore` reads `manifest.json` and `images/` from here. It restores
-the critical scope by default; pass `--full` to restore system userspace entries,
-and `--userdata` / `--dinfo` to include those opt-in partitions.
+the critical scope by default; pass `--full` to restore system userspace entries.
+`persist`, `userdata` and `devinfo` are skipped unless you pass `--persist`,
+`--userdata` or `--dinfo`. Before writing, restore re-hashes every selected
+image and refuses to continue if one does not match `manifest.json`.
 
 Verify the directory offline with:
 

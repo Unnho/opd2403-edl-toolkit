@@ -245,8 +245,11 @@ not be read. Reconnect the tablet, free space if needed, and run `backup` again
 # restore the critical partitions, keep the existing GPT
 ./.venv/bin/python opd2403.py restore --yes
 
-# restore every entry from a full backup except userdata and devinfo
+# restore every entry from a full backup except persist, userdata and devinfo
 ./.venv/bin/python opd2403.py restore --yes --full
+
+# also restore persist calibration data (only if you really need to)
+./.venv/bin/python opd2403.py restore --yes --full --persist
 
 # also restore userdata (only if the backup contains it)
 ./.venv/bin/python opd2403.py restore --yes --userdata
@@ -268,20 +271,46 @@ Restore modes:
 
 * **`--critical` (default)** restores only entries with scope `critical`.
   Userspace and userdata partitions in a full backup are ignored.
-* **`--full`** restores every partition in the manifest except `userdata` and
-  `devinfo`. On a full backup this overwrites `super` and the other system
-  partitions, but leaves user data alone.
-* **`--only`** selects exact labels and overrides the mode.
+* **`--full`** restores every partition in the manifest except `persist`,
+  `userdata` and `devinfo`. On a full backup this overwrites `super` and the
+  other system partitions, but leaves user data and calibration alone.
+* **`--only`** selects exact labels and overrides the mode. `persist`,
+  `userdata` and `devinfo` still require their explicit flag.
 
 Safety checks before anything is written:
 
 * every file must exist and have the recorded size;
+* every selected image is re-hashed and compared with `manifest.json`; a
+  mismatch aborts before the tablet is touched (`--skip-source-check` bypasses
+  this, but only use it if you know the backup is good);
 * the connected chip serial must match `manifest.json` (unless `--force`);
 * the live GPT must match the backup's layout for the entries being written
   (unless `--force` or `--with-gpt`);
+* `persist` is skipped unless `--persist` is passed; a persist image that is
+  entirely zero is refused unless `--force` is also passed;
 * `--yes` is required.
 
+Restore never writes from an incomplete or corrupt backup: it checks sizes,
+then SHA-256, then the chip serial, then the live GPT. Failures name the LUN and
+partition, and a GPT write failure aborts before any partition is touched. With
+`--verify`, each written range is read back in 64 MiB chunks and compared with
+the manifest hash. If the VIP digest protects a partition, the factory copy is
+kept and restore continues.
+
 Write order is bootloader LUN1/LUN2, then LUN3, LUN4, LUN0 and LUN5.
+
+### `persist` is opt-in only for restore
+
+`persist` holds device-unique calibration data (Wi-Fi/Bluetooth MAC addresses,
+sensor calibration and similar values). It **is** included in a normal backup,
+but every restore mode filters it out unless `--persist` is passed. If you ask
+for it explicitly (`--persist` or `--only persist --persist`), the normal
+checks still apply. An all-zero persist image is refused unless `--force` is
+also passed, because writing it would wipe the calibration.
+
+You only need `--persist` when you are deliberately restoring that calibration
+data, for example after replacing the partition or recovering a corrupted
+`persist`. A normal system or full restore does not need it.
 
 ### `userdata` is opt-in only
 
@@ -442,7 +471,9 @@ of `edlclient/Library/firehose.py`; see `LICENSE` and the header of that file.
 The critical backup deliberately excludes `super`, `userdata`, `rawdump`,
 `logdump`, `last_parti`, alignment partitions and `devinfo`. The full backup
 includes all of those except `userdata` and `devinfo`; both have explicit
-opt-in flags.
+opt-in flags. `persist` is included in both backup modes, but restore skips it
+unless `--persist` is passed, so calibration data is not overwritten by a
+normal restore.
 
 The images contain device-unique key material (`persist`, modem calibration,
 etc.). Treat every backup as private.
