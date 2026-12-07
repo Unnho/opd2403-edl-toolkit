@@ -7,7 +7,7 @@ One command for the whole lifecycle of a boot-critical or full backup:
 
   backup          read boot-critical partitions (--critical, default) or
                   every partition on the device (--full)
-  restore         write a backup back to the same device
+  restore         validate the target, confirm, then write a backup back
   erase-userdata  erase userdata (and optionally metadata)
   verify          verify the backup files offline (sha256; --deep adds
                   GPT CRC/layout and image-content checks)
@@ -20,7 +20,8 @@ partitions.  `--full` additionally backs up the system userspace partitions
 userdata; it can still be tens of gigabytes.  `userdata` and `devinfo` are
 never backed up or restored unless `--userdata` / `--dinfo` is passed
 explicitly.  `persist` is backed up normally but is opt-in for restore:
-pass `--persist` to write it.
+pass `--persist` to write it.  Backup and restore send a reset when they
+succeed; pass `--no-reboot` to leave the tablet in EDL mode.
 
 The toolkit never edits the bkerler/edl checkout.  It imports the normal,
 unmodified edlclient package and installs the OPPO/OnePlus "EnableVip"
@@ -50,7 +51,7 @@ import sys
 import time
 import types
 
-VERSION = "1.2.2"
+VERSION = "1.3.0"
 SECTOR = 4096
 
 DEVINFO_LABEL = "devinfo"
@@ -308,6 +309,18 @@ def connect(args):
 
 def firehose(api):
     return api.fh().firehose
+
+
+def reset_device(api):
+    """Ask the bootloader to reset, leaving EDL mode."""
+    print("\nSending reset ...")
+    try:
+        api.reset()
+        print("  reset sent; the tablet should reboot.")
+        return True
+    except Exception as err:  # pylint: disable=broad-except
+        print("  reset failed: %s" % err)
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -964,8 +977,14 @@ def cmd_backup(args):
         print("  manifest : %s" % manifest_path)
         if failures:
             print("  FAILED   : %s" % ", ".join(failures))
+            if getattr(args, "reboot", True):
+                print("  not rebooting because the backup has failures.")
             return 1
         print("  all %d files dumped and hashed." % len(entries))
+        if getattr(args, "reboot", True):
+            reset_device(api)
+        else:
+            print("  left the tablet in EDL mode (--no-reboot).")
         return 0
     finally:
         try:
@@ -1052,29 +1071,83 @@ def load_manifest(backup_dir):
     return path, load_json(path)
 
 
-def check_gpt(manifest, api, labels=None):
-    errors = []
-    for lun_s, wanted in manifest.get("gpt_full", {}).items():
-        lun = int(lun_s)
-        _data, gpt = read_gpt(api, lun)
+def preflight_restore(api, entries, gpt_entries, with_gpt):
+    """Prove the selected targets exist at the recorded offset and size.
+
+    Reads the live GPT once per LUN and compares every partition label,
+    start sector and sector count with the backup manifest.  When the GPT
+    itself is being rewritten, the layout may legitimately differ, so only
+    capacity and GPT placement are checked.
+    """
+    errors, warnings = [], []
+    checked = 0
+    cache = {}
+
+    def live_gpt(lun):
+        if lun not in cache:
+            _data, gpt = read_gpt(api, lun)
+            cache[lun] = gpt
+        return cache[lun]
+
+    for entry in entries:
+        lun = int(entry["lun"])
+        label = entry_label(entry)
+        start = int(entry["start"])
+        sectors = int(entry["sectors"])
+        gpt = live_gpt(lun)
         if gpt is None:
-            errors.append("LUN %d: could not read live GPT" % lun)
+            errors.append("LUN %d: could not read the live GPT" % lun)
             continue
-        live = live_layout(gpt)
-        for part in wanted:
-            name = part["name"]
-            if labels is not None and name not in labels:
+        total = int(gpt.totalsectors)
+        if start < 0 or sectors <= 0 or start + sectors > total:
+            errors.append("LUN %d: %s range %d+%d is outside the %d-sector LUN"
+                          % (lun, label, start, sectors, total))
+            continue
+        if with_gpt:
+            checked += 1
+            continue
+        part = gpt.partentries.get(label)
+        if part is None:
+            errors.append("LUN %d: %s is missing on the device" % (lun, label))
+            continue
+        live_start = int(part.sector)
+        live_sectors = int(part.sectors)
+        if live_start != start:
+            errors.append("LUN %d: %s is at sector %d, backup expects %d"
+                          % (lun, label, live_start, start))
+        elif live_sectors != sectors:
+            errors.append("LUN %d: %s has %d sectors, backup expects %d"
+                          % (lun, label, live_sectors, sectors))
+        else:
+            checked += 1
+
+    if with_gpt:
+        for entry in gpt_entries:
+            lun = int(entry["lun"])
+            start = int(entry["start"])
+            sectors = int(entry["sectors"])
+            gpt = live_gpt(lun)
+            if gpt is None:
+                errors.append("LUN %d: could not read the live GPT" % lun)
                 continue
-            if name not in live:
-                errors.append("LUN %d: missing %s" % (lun, name))
+            total = int(gpt.totalsectors)
+            if entry.get("kind") == "gpt_backup":
+                expected = total - sectors
+                if start != expected:
+                    errors.append("LUN %d: backup GPT is at sector %d, this "
+                                  "device expects %d" % (lun, start, expected))
+                    continue
+            elif start != 0:
+                errors.append("LUN %d: primary GPT starts at %d, not 0"
+                              % (lun, start))
                 continue
-            if live[name][0] != int(part["start"]):
-                errors.append("LUN %d: %s at %d, expected %d"
-                              % (lun, name, live[name][0], part["start"]))
-            elif part["sectors"] and live[name][1] != int(part["sectors"]):
-                errors.append("LUN %d: %s has %d sectors, expected %d"
-                              % (lun, name, live[name][1], part["sectors"]))
-    return errors
+            if start + sectors > total:
+                errors.append("LUN %d: GPT range %d+%d is outside the %d-sector "
+                              "LUN" % (lun, start, sectors, total))
+                continue
+            checked += 1
+
+    return errors, warnings, checked, cache
 
 
 def verify_entry(api, entry, vip, tmpdir, chunk_sectors=16384):
@@ -1194,6 +1267,9 @@ def cmd_restore(args):
     print("  source check : %s"
           % ("skipped (--skip-source-check)" if args.skip_source_check
              else "sha256 before writing"))
+    print("  reboot       : %s"
+          % ("yes" if getattr(args, "reboot", True)
+             else "no (--no-reboot)"))
     print("  entries      : %d%s"
           % (len(todo), " (GPT included)" if args.with_gpt else ""))
     if not args.with_gpt:
@@ -1266,9 +1342,6 @@ def cmd_restore(args):
             print("  " + problem)
         die("refusing to restore from an incomplete backup.")
 
-    if not args.yes:
-        die("refusing to write without --yes. Re-run with --yes when ready.")
-
     if persist_zero and not args.force:
         die("persist image is all zero; refusing to write it without --force.")
 
@@ -1305,14 +1378,42 @@ def cmd_restore(args):
                 die("chip serial mismatch: device=%s backup=%s "
                     "(use --force to override)" % (live_serial, wanted_serial))
 
-        if not args.force and not args.with_gpt:
-            errors = check_gpt(manifest, api,
-                               labels={e["label"] for e in entries})
-            if errors:
-                print("Live GPT does not match the backup's layout:")
-                for error in errors:
-                    print("  ERROR " + error)
-                die("aborting before writing. Use --force only if you are sure.")
+        print("\nValidating the target device ...")
+        errors, warnings, checked, _cache = preflight_restore(
+            api, entries, gpt_entries, args.with_gpt)
+        for warning in warnings:
+            print("  WARN  " + warning)
+        luns = sorted({int(entry["lun"]) for entry in todo})
+        print("  LUNs         : %s" % ", ".join(str(lun) for lun in luns))
+        if errors:
+            print("Target validation failed:")
+            for error in errors:
+                print("  ERROR " + error)
+            if not args.force:
+                die("device does not match the backup at these targets. "
+                    "Nothing was written; use --force only if you are sure.")
+            print("  --force given: continuing despite preflight errors.")
+        else:
+            print("  %d target(s) exist at the recorded offset and size."
+                  % checked)
+
+        noninteractive = bool(getattr(args, "noninteractive", False)
+                              or getattr(args, "yes", False))
+        if not noninteractive:
+            if not sys.stdin.isatty():
+                die("no terminal for confirmation; use --noninteractive to "
+                    "flash without a prompt.")
+            prompt = ("\nType 'yes' to flash %d entr%s to the tablet: "
+                      % (len(todo), "y" if len(todo) == 1 else "ies"))
+            try:
+                answer = input(prompt)
+            except EOFError:
+                answer = ""
+            if answer.strip().lower() not in ("yes", "y"):
+                print("Aborted; nothing was written.")
+                return 1
+        else:
+            print("  noninteractive: starting the flash.")
 
         started = time.time()
         failures, protected = [], set()
@@ -1360,13 +1461,6 @@ def cmd_restore(args):
             finally:
                 safe_rm(verify_dir)
 
-        if args.reset and not failures:
-            print("\nSending reset ...")
-            try:
-                api.reset()
-            except Exception as err:  # pylint: disable=broad-except
-                print("  reset failed: %s" % err)
-
         print("\nDone in %.1f s" % (time.time() - started))
         if protected:
             print("Write-protected (factory copy kept): %s"
@@ -1374,8 +1468,14 @@ def cmd_restore(args):
                               for lun, label in sorted(protected)))
         if failures:
             print("FAILED: %s" % ", ".join(failures))
+            if getattr(args, "reboot", True):
+                print("Not rebooting because the restore has failures.")
             return 1
         print("All requested partitions restored.")
+        if getattr(args, "reboot", True):
+            reset_device(api)
+        else:
+            print("Left the tablet in EDL mode (--no-reboot).")
         return 0
     finally:
         try:
@@ -1986,9 +2086,10 @@ def build_parser():
                "  opd2403.py backup --userdata        # include user data\n"
                "  opd2403.py verify\n"
                "  opd2403.py restore --dry-run\n"
-               "  opd2403.py restore --yes           # critical (default)\n"
-               "  opd2403.py restore --yes --full    # system, no userdata\n"
-               "  opd2403.py restore --yes --with-gpt\n"
+               "  opd2403.py restore                 # validate + ask first\n"
+               "  opd2403.py restore --noninteractive  # no prompt\n"
+               "  opd2403.py restore --full          # system, no userdata\n"
+               "  opd2403.py restore --with-gpt\n"
                "  opd2403.py erase-userdata --yes\n"
                "\nPut the three leaked OPPO files in ./loader and the backup in "
                "./backup (see loader/README.md and backup/README.md).",
@@ -2023,14 +2124,23 @@ def build_parser():
                    help="re-dump files even if a correct-size file exists")
     p.add_argument("--force", action="store_true",
                    help="continue despite a GPT mismatch or low disk space")
-    p.set_defaults(func=cmd_backup, mode="critical")
+    reboot = p.add_mutually_exclusive_group()
+    reboot.add_argument("--reboot", dest="reboot", action="store_true",
+                        help="send a reset when the backup finishes (default)")
+    reboot.add_argument("--no-reboot", dest="reboot", action="store_false",
+                        help="leave the tablet in EDL mode")
+    p.set_defaults(func=cmd_backup, mode="critical", reboot=True)
 
     p = sub.add_parser("restore", parents=[common],
-                       help="write a backup back to the tablet",
-                       description="Write the backup in --backup-dir. Requires "
-                                   "--yes. Critical is the default; use --full "
-                                   "to also restore system userspace partitions.")
-    p.add_argument("--yes", action="store_true", help="really write to the device")
+                       help="validate, confirm and write a backup to the tablet",
+                       description="Validate the live GPT, show the plan, ask "
+                                   "for confirmation, then write. Critical is "
+                                   "the default; use --full to also restore "
+                                   "system userspace partitions.")
+    p.add_argument("--noninteractive", "--yes", dest="noninteractive",
+                   action="store_true",
+                   help="flash without the interactive 'yes' prompt "
+                        "(--yes is accepted as an alias)")
     group = p.add_mutually_exclusive_group()
     group.add_argument("--critical", dest="mode", action="store_const",
                        const="critical",
@@ -2056,13 +2166,18 @@ def build_parser():
     p.add_argument("--skip-source-check", action="store_true",
                    help="do not sha256 the source images before writing "
                         "(not recommended)")
-    p.add_argument("--reset", action="store_true",
-                   help="send a firehose reset at the end")
+    reboot = p.add_mutually_exclusive_group()
+    reboot.add_argument("--reboot", dest="reboot", action="store_true",
+                        help="reboot when the restore finishes (default)")
+    reboot.add_argument("--no-reboot", dest="reboot", action="store_false",
+                        help="leave the tablet in EDL mode")
+    reboot.add_argument("--reset", dest="reboot", action="store_true",
+                        help=argparse.SUPPRESS)
     p.add_argument("--force", action="store_true",
-                   help="skip the chip serial and GPT layout checks")
+                   help="skip the chip serial and target validation checks")
     p.add_argument("--dry-run", action="store_true",
                    help="print the plan without connecting")
-    p.set_defaults(func=cmd_restore, mode="critical")
+    p.set_defaults(func=cmd_restore, mode="critical", reboot=True)
 
     p = sub.add_parser("erase-userdata", parents=[common],
                        help="erase userdata (optionally metadata)",

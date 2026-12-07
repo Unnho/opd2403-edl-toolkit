@@ -21,7 +21,13 @@ or `--dinfo` is passed.
 the critical scope by default; pass `--full` to restore system userspace entries.
 `persist`, `userdata` and `devinfo` are skipped unless you pass `--persist`,
 `--userdata` or `--dinfo`. Before writing, restore re-hashes every selected
-image and refuses to continue if one does not match `manifest.json`.
+image and refuses to continue if one does not match `manifest.json`. It then
+checks the live GPT: every target must exist on the expected LUN with the
+recorded start sector and size, and then it asks you to type `yes`. Use
+`--noninteractive` to skip the prompt. Restore reboots when it succeeds.
+
+`opd2403.py backup` sends a reset when the backup succeeds. Pass `--no-reboot`
+to leave the tablet in EDL mode; a backup with failures stays in EDL.
 
 Verify the directory offline with:
 

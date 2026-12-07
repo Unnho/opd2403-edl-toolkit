@@ -32,5 +32,6 @@ Put the three OPPO files in $ROOT/loader, then run:
 
   $ROOT/.venv/bin/python $ROOT/opd2403.py --edl-dir "$EDL_DIR" doctor
   $ROOT/.venv/bin/python $ROOT/opd2403.py --edl-dir "$EDL_DIR" backup
-  $ROOT/.venv/bin/python $ROOT/opd2403.py --edl-dir "$EDL_DIR" restore --yes
+  $ROOT/.venv/bin/python $ROOT/opd2403.py --edl-dir "$EDL_DIR" restore
+  $ROOT/.venv/bin/python $ROOT/opd2403.py --edl-dir "$EDL_DIR" restore --noninteractive
 EOF

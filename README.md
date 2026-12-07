@@ -22,6 +22,9 @@ re-reads all of it offline and checks sizes, SHA-256, both GPT copies and the
 content signatures, so you can prove the files are intact before relying on
 them.
 
+Backup and restore send a reset when they finish successfully, so the tablet
+boots normally again. Use `--no-reboot` to leave it in EDL mode.
+
 The toolkit uses a **normal, unmodified [bkerler/edl](https://github.com/bkerler/edl)
 checkout**. It never edits `edl.py`, `api.py`, `firehose.py` or any other EDL
 file. The OPPO/OnePlus `EnableVip` handshake is installed **at runtime** from
@@ -160,7 +163,11 @@ What it does:
    ./.venv/bin/python opd2403.py verify --deep
    ```
 
-`backup` is strictly read-only: it never calls `program`, `erase` or `reset`.
+9. Sends a reset when the backup succeeds, so the tablet leaves EDL mode. Pass
+   `--no-reboot` to leave it in EDL. A backup with failures stays in EDL so you
+   can retry.
+
+`backup` only reads: it never calls `program` or `erase`.
 
 Full backups need enough free space before they start. The script aborts if the
 estimated missing bytes exceed the free space on the backup filesystem; pass
@@ -242,35 +249,39 @@ not be read. Reconnect the tablet, free space if needed, and run `backup` again
 # show the plan (critical is the default)
 ./.venv/bin/python opd2403.py restore --dry-run
 
-# restore the critical partitions, keep the existing GPT
-./.venv/bin/python opd2403.py restore --yes
+# validate the target and ask for confirmation before writing
+./.venv/bin/python opd2403.py restore
+
+# same plan, no prompt (for scripts)
+./.venv/bin/python opd2403.py restore --noninteractive
 
 # restore every entry from a full backup except persist, userdata and devinfo
-./.venv/bin/python opd2403.py restore --yes --full
+./.venv/bin/python opd2403.py restore --full
 
 # also restore persist calibration data (only if you really need to)
-./.venv/bin/python opd2403.py restore --yes --full --persist
+./.venv/bin/python opd2403.py restore --full --persist
 
 # also restore userdata (only if the backup contains it)
-./.venv/bin/python opd2403.py restore --yes --userdata
+./.venv/bin/python opd2403.py restore --userdata
 
 # restore and rewrite the primary + backup GPT first
-./.venv/bin/python opd2403.py restore --yes --with-gpt
+./.venv/bin/python opd2403.py restore --with-gpt
 
 # restore a few partitions (overrides the mode)
-./.venv/bin/python opd2403.py restore --yes --only boot_a,init_boot_a
+./.venv/bin/python opd2403.py restore --only boot_a,init_boot_a
 
 # also restore devinfo (only if the backup contains it)
-./.venv/bin/python opd2403.py restore --yes --dinfo
+./.venv/bin/python opd2403.py restore --dinfo
 
-# write, read back in chunks, compare sha256, then reset
-./.venv/bin/python opd2403.py restore --yes --verify --reset
+# write, read back in chunks and compare sha256 (then reboot)
+./.venv/bin/python opd2403.py restore --verify
 ```
 
 Restore modes:
 
 * **`--critical` (default)** restores only entries with scope `critical`.
-  Userspace and userdata partitions in a full backup are ignored.
+  Userspace, userdata and `persist` entries in a full backup are ignored
+  (`persist` also needs its own flag, even in a critical restore).
 * **`--full`** restores every partition in the manifest except `persist`,
   `userdata` and `devinfo`. On a full backup this overwrites `super` and the
   other system partitions, but leaves user data and calibration alone.
@@ -284,20 +295,27 @@ Safety checks before anything is written:
   mismatch aborts before the tablet is touched (`--skip-source-check` bypasses
   this, but only use it if you know the backup is good);
 * the connected chip serial must match `manifest.json` (unless `--force`);
-* the live GPT must match the backup's layout for the entries being written
-  (unless `--force` or `--with-gpt`);
+* the live GPT is read and every target is checked: the label must exist on the
+  expected LUN, its start sector and sector count must match `manifest.json`,
+  and its range must fit inside the LUN. With `--with-gpt`, only capacity and
+  GPT placement are checked because the layout is about to be replaced;
 * `persist` is skipped unless `--persist` is passed; a persist image that is
   entirely zero is refused unless `--force` is also passed;
-* `--yes` is required.
+* after validation, restore asks you to type `yes`. `--noninteractive` (or the
+  legacy `--yes` alias) skips the prompt.
 
 Restore never writes from an incomplete or corrupt backup: it checks sizes,
-then SHA-256, then the chip serial, then the live GPT. Failures name the LUN and
-partition, and a GPT write failure aborts before any partition is touched. With
-`--verify`, each written range is read back in 64 MiB chunks and compared with
-the manifest hash. If the VIP digest protects a partition, the factory copy is
-kept and restore continues.
+then SHA-256, then the chip serial, then the live GPT and every target offset
+and size. Failures name the LUN and partition, and a GPT write failure aborts
+before any partition is touched. With `--verify`, each written range is read
+back in 64 MiB chunks and compared with the manifest hash. If the VIP digest
+protects a partition, the factory copy is kept and restore continues.
 
 Write order is bootloader LUN1/LUN2, then LUN3, LUN4, LUN0 and LUN5.
+
+A successful restore sends a reset so the tablet reboots. If any write or
+verification fails it stays in EDL so you can retry. Use `--no-reboot` to keep
+it in EDL even after success.
 
 ### `persist` is opt-in only for restore
 
