@@ -14,9 +14,10 @@ One command for the whole lifecycle of a boot-critical or full backup:
   doctor          check the local EDL checkout, loader files and USB state
 
 `--critical` backs up only the bootloader, firmware, calibration and identity
-partitions.  `--full` additionally backs up the userspace partitions (super,
-userdata, rawdump, logdump and every other GPT entry), which can be hundreds of
-gigabytes.  `devinfo` is never touched unless `--dinfo` is passed explicitly.
+partitions.  `--full` additionally backs up the system userspace partitions
+(super, rawdump, logdump and every other GPT entry) but deliberately skips
+userdata; it can still be tens of gigabytes.  `userdata` and `devinfo` are
+never touched unless `--userdata` / `--dinfo` is passed explicitly.
 
 The toolkit never edits the bkerler/edl checkout.  It imports the normal,
 unmodified edlclient package and installs the OPPO/OnePlus "EnableVip"
@@ -44,13 +45,15 @@ import sys
 import time
 import types
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 SECTOR = 4096
 
 DEVINFO_LABEL = "devinfo"
+USERDATA_LABEL = "userdata"
 SCOPE_CRITICAL = "critical"
 SCOPE_USER = "user"
 SCOPE_DEVICE = "device"
+SCOPE_DATA = "data"
 SCOPE_GPT = "gpt"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -320,7 +323,7 @@ def sanitize_label(label):
 
 
 def entry_scope(entry):
-    """Return critical/user/device/gpt for old and new manifests."""
+    """Return critical/user/device/data/gpt for old and new manifests."""
     if entry.get("kind", "").startswith("gpt_"):
         return SCOPE_GPT
     scope = entry.get("scope")
@@ -328,11 +331,17 @@ def entry_scope(entry):
         return scope
     if entry.get("label") == DEVINFO_LABEL:
         return SCOPE_DEVICE
+    if entry.get("label") == USERDATA_LABEL:
+        return SCOPE_DATA
     return SCOPE_CRITICAL
 
 
 def is_devinfo(entry):
     return entry.get("label") == DEVINFO_LABEL or entry_scope(entry) == SCOPE_DEVICE
+
+
+def is_userdata(entry):
+    return entry.get("label") == USERDATA_LABEL or entry_scope(entry) == SCOPE_DATA
 
 
 def find_live_part(live, label):
@@ -370,17 +379,45 @@ def _part_dict(lun, label, start, sectors, file_path=None, scope=SCOPE_CRITICAL)
     }
 
 
-def build_backup_parts(plan, mode, live, include_devinfo, only):
-    """Build the exact partition list for a critical or full backup."""
+def _check_opt_in(only, include_devinfo, include_userdata):
     if only and DEVINFO_LABEL in only and not include_devinfo:
         die("devinfo is excluded by default; add --dinfo to include it.")
+    if only and USERDATA_LABEL in only and not include_userdata:
+        die("userdata is excluded by default; add --userdata to include it.")
+
+
+def _part_scope(lun, name, critical_keys):
+    if name == DEVINFO_LABEL:
+        return SCOPE_DEVICE
+    if name == USERDATA_LABEL:
+        return SCOPE_DATA
+    if (int(lun), name) in critical_keys:
+        return SCOPE_CRITICAL
+    return SCOPE_USER
+
+
+def _add_opt_in(parts, live, label, scope, flag):
+    if any(p["label"] == label for p in parts):
+        return
+    found = find_live_part(live, label)
+    if found is None:
+        die("%s was given but the live GPT has no %s partition." % (flag, label))
+    lun, part = found
+    parts.append(_part_dict(
+        lun, label, part.sector, part.sectors, scope=scope))
+
+
+def build_backup_parts(plan, mode, live, include_devinfo, only,
+                       include_userdata=False):
+    """Build the exact partition list for a critical or full backup."""
+    _check_opt_in(only, include_devinfo, include_userdata)
 
     critical_keys = {(int(p["lun"]), p["label"]) for p in plan["partitions"]}
     parts = []
 
     if mode == "critical":
         for part in plan["partitions"]:
-            if part["label"] == DEVINFO_LABEL:
+            if part["label"] in (DEVINFO_LABEL, USERDATA_LABEL):
                 continue
             item = _part_dict(
                 part["lun"], part["label"], part["start"], part["sectors"],
@@ -394,23 +431,16 @@ def build_backup_parts(plan, mode, live, include_devinfo, only):
             for name, part in gpt.partentries.items():
                 if name == DEVINFO_LABEL and not include_devinfo:
                     continue
-                if name == DEVINFO_LABEL:
-                    scope = SCOPE_DEVICE
-                elif (int(lun), name) in critical_keys:
-                    scope = SCOPE_CRITICAL
-                else:
-                    scope = SCOPE_USER
+                if name == USERDATA_LABEL and not include_userdata:
+                    continue
                 parts.append(_part_dict(
-                    lun, name, part.sector, part.sectors, scope=scope))
+                    lun, name, part.sector, part.sectors,
+                    scope=_part_scope(lun, name, critical_keys)))
 
-    if include_devinfo and not any(p["label"] == DEVINFO_LABEL for p in parts):
-        found = find_live_part(live, DEVINFO_LABEL)
-        if found is None:
-            die("--dinfo was given but the live GPT has no devinfo partition.")
-        lun, part = found
-        parts.append(_part_dict(
-            lun, DEVINFO_LABEL, part.sector, part.sectors,
-            scope=SCOPE_DEVICE))
+    if include_devinfo:
+        _add_opt_in(parts, live, DEVINFO_LABEL, SCOPE_DEVICE, "--dinfo")
+    if include_userdata:
+        _add_opt_in(parts, live, USERDATA_LABEL, SCOPE_DATA, "--userdata")
 
     if only:
         parts = [p for p in parts if p["label"] in only]
@@ -422,31 +452,23 @@ def build_backup_parts(plan, mode, live, include_devinfo, only):
     return parts
 
 
-def estimate_parts(plan, mode, include_devinfo, only):
+def estimate_parts(plan, mode, include_devinfo, only,
+                   include_userdata=False):
     """Offline estimate used by backup --dry-run.
 
     The stock plan stores zero sectors for the live-sized tail partitions
     (userdata/last_parti), so a full offline estimate is a lower bound.
     """
-    if only and DEVINFO_LABEL in only and not include_devinfo:
-        die("devinfo is excluded by default; add --dinfo to include it.")
+    _check_opt_in(only, include_devinfo, include_userdata)
     critical_keys = {(int(p["lun"]), p["label"]) for p in plan["partitions"]}
     parts = []
     if mode == "critical":
         for part in plan["partitions"]:
-            if part["label"] == DEVINFO_LABEL and not include_devinfo:
+            if part["label"] in (DEVINFO_LABEL, USERDATA_LABEL):
                 continue
             parts.append(_part_dict(
                 part["lun"], part["label"], part["start"], part["sectors"],
-                scope=SCOPE_DEVICE if part["label"] == DEVINFO_LABEL
-                else SCOPE_CRITICAL))
-        if include_devinfo and not any(p["label"] == DEVINFO_LABEL for p in parts):
-            for lun_s, entries in plan.get("gpt_full", {}).items():
-                for entry in entries:
-                    if entry["name"] == DEVINFO_LABEL:
-                        parts.append(_part_dict(
-                            int(lun_s), DEVINFO_LABEL, entry["start"],
-                            entry["sectors"], scope=SCOPE_DEVICE))
+                scope=SCOPE_CRITICAL))
     else:
         for lun_s, entries in plan.get("gpt_full", {}).items():
             lun = int(lun_s)
@@ -454,14 +476,22 @@ def estimate_parts(plan, mode, include_devinfo, only):
                 name = entry["name"]
                 if name == DEVINFO_LABEL and not include_devinfo:
                     continue
-                if name == DEVINFO_LABEL:
-                    scope = SCOPE_DEVICE
-                elif (lun, name) in critical_keys:
-                    scope = SCOPE_CRITICAL
-                else:
-                    scope = SCOPE_USER
+                if name == USERDATA_LABEL and not include_userdata:
+                    continue
                 parts.append(_part_dict(
-                    lun, name, entry["start"], entry["sectors"], scope=scope))
+                    lun, name, entry["start"], entry["sectors"],
+                    scope=_part_scope(lun, name, critical_keys)))
+
+    for label, enabled, scope in (
+            (DEVINFO_LABEL, include_devinfo, SCOPE_DEVICE),
+            (USERDATA_LABEL, include_userdata, SCOPE_DATA)):
+        if enabled and not any(p["label"] == label for p in parts):
+            for lun_s, entries in plan.get("gpt_full", {}).items():
+                for entry in entries:
+                    if entry["name"] == label:
+                        parts.append(_part_dict(
+                            int(lun_s), label, entry["start"],
+                            entry["sectors"], scope=scope))
 
     if only:
         parts = [p for p in parts if p["label"] in only]
@@ -683,10 +713,12 @@ def cmd_backup(args):
     plan = load_json(args.plan)
     mode = getattr(args, "mode", "critical")
     include_devinfo = bool(getattr(args, "dinfo", False))
+    include_userdata = bool(getattr(args, "userdata", False))
     only = set(x for x in (args.only or "").split(",") if x)
 
     if args.dry_run:
-        parts = estimate_parts(plan, mode, include_devinfo, only)
+        parts = estimate_parts(plan, mode, include_devinfo, only,
+                               include_userdata)
         total = sum(int(p["bytes"]) for p in parts)
         print("Backup plan for %s (%s)"
               % (plan.get("market_name"), plan.get("device")))
@@ -696,11 +728,15 @@ def cmd_backup(args):
         print("  known size : %s" % human_bytes(total))
         if mode == "full":
             print("  full mode  : every live GPT partition on LUN0-LUN5")
-            print("  note       : userdata/last_parti are sized from the live")
-            print("               device; the offline estimate is a lower bound")
+            print("               except userdata and devinfo")
+            print("  note       : last_parti is sized from the live device;")
+            print("               the offline estimate is a lower bound")
         print("  devinfo    : %s"
               % ("included (--dinfo)" if include_devinfo
                  else "skipped (use --dinfo to include)"))
+        print("  userdata   : %s"
+              % ("included (--userdata)" if include_userdata
+                 else "skipped (use --userdata to include)"))
         print("  + 12 GPT regions (primary + backup for LUN0..5)")
         print("  backup dir : %s" % os.path.abspath(args.backup_dir))
         for lun in range(6):
@@ -743,7 +779,8 @@ def cmd_backup(args):
                 die("aborting before reading. Use --force only if you are sure.")
             print("\n--force given: continuing with the live partition offsets.")
 
-        parts = build_backup_parts(plan, mode, live, include_devinfo, only)
+        parts = build_backup_parts(plan, mode, live, include_devinfo, only,
+                                   include_userdata)
         total = sum(int(p["sectors"]) * SECTOR for p in parts)
 
         backup_dir = os.path.abspath(args.backup_dir)
@@ -762,12 +799,16 @@ def cmd_backup(args):
         print("  partitions : %d" % len(parts))
         print("  size       : %s" % human_bytes(total))
         if mode == "full":
-            print("  WARNING    : full backups include userdata/super and can")
-            print("               be hundreds of gigabytes.")
+            print("  WARNING    : full backups include super and every other")
+            print("               system partition; allow tens of gigabytes.")
         if include_devinfo:
             print("  devinfo    : INCLUDED (--dinfo)")
         else:
             print("  devinfo    : skipped (use --dinfo to include)")
+        if include_userdata:
+            print("  userdata   : INCLUDED (--userdata)")
+        else:
+            print("  userdata   : skipped (use --userdata to include)")
         if missing > free and not args.force:
             die("not enough free space in %s: need about %s, have %s. "
                 "Free space, use another --backup-dir, or pass --force."
@@ -866,6 +907,7 @@ def cmd_backup(args):
             "chip_serial": chip_serial,
             "backup_mode": mode,
             "includes_devinfo": include_devinfo,
+            "includes_userdata": include_userdata,
             "totalsectors": {str(lun): int(gpt.totalsectors)
                              for lun, gpt in live.items() if gpt is not None},
             "gpt_full": {str(lun): gpt_as_list(gpt)
@@ -1028,13 +1070,13 @@ def cmd_restore(args):
 
     mode = getattr(args, "mode", "critical")
     include_devinfo = bool(getattr(args, "dinfo", False))
+    include_userdata = bool(getattr(args, "userdata", False))
     only = set(x for x in (args.only or "").split(",") if x)
     all_entries = [e for e in manifest["entries"] if e.get("kind") == "partition"]
     gpt_entries = [e for e in manifest["entries"]
                    if e.get("kind") in ("gpt_main", "gpt_backup")]
 
-    if only and DEVINFO_LABEL in only and not include_devinfo:
-        die("devinfo is excluded by default; add --dinfo to restore it.")
+    _check_opt_in(only, include_devinfo, include_userdata)
 
     if only:
         entries = [e for e in all_entries if e["label"] in only]
@@ -1046,8 +1088,11 @@ def cmd_restore(args):
         entries = [e for e in all_entries if entry_scope(e) != SCOPE_USER]
 
     has_devinfo = any(is_devinfo(e) for e in all_entries)
+    has_userdata = any(is_userdata(e) for e in all_entries)
     if not include_devinfo:
         entries = [e for e in entries if not is_devinfo(e)]
+    if not include_userdata:
+        entries = [e for e in entries if not is_userdata(e)]
 
     entries.sort(key=order_key)
     gpt_entries.sort(key=lambda e: (0 if e["kind"] == "gpt_main" else 1,
@@ -1082,11 +1127,16 @@ def cmd_restore(args):
     print("  total bytes  : %s" % human_bytes(total))
     print("  backup date  : %s" % manifest.get("created"))
     print("  chip serial  : %s" % manifest.get("chip_serial"))
-    if mode == "full" and not only and any(
-            entry_scope(e) == SCOPE_USER for e in entries):
-        print("  WARNING      : full restore overwrites userdata and super")
+    if mode == "full" and not only:
+        if any(entry_scope(e) == SCOPE_USER for e in entries):
+            print("  WARNING      : full restore overwrites super and other")
+            print("                 system userspace partitions")
+        if any(is_userdata(e) for e in entries):
+            print("  WARNING      : full restore overwrites userdata (--userdata)")
     if has_devinfo and not include_devinfo:
         print("  devinfo      : skipped (use --dinfo to restore it)")
+    if has_userdata and not include_userdata:
+        print("  userdata     : skipped (use --userdata to restore it)")
     if args.dry_run:
         for entry in todo:
             print("  LUN%-2d %-28s sector %-10d %8s"
@@ -1360,11 +1410,15 @@ def cmd_info(args):
           % (manifest.get("backup_mode") or "critical (legacy)"))
     print("  devinfo      : %s"
           % ("included" if counts.get(SCOPE_DEVICE) else "not included"))
+    print("  userdata     : %s"
+          % ("included" if counts.get(SCOPE_DATA) else "not included"))
     print("  entries      : %d (%d partitions + %d GPT regions)"
           % (len(entries), len(partitions), len(gpts)))
-    print("  scopes       : %d critical, %d userspace, %d GPT, %d devinfo"
+    print("  scopes       : %d critical, %d userspace, %d userdata, %d GPT, "
+          "%d devinfo"
           % (counts.get(SCOPE_CRITICAL, 0), counts.get(SCOPE_USER, 0),
-             counts.get(SCOPE_GPT, 0), counts.get(SCOPE_DEVICE, 0)))
+             counts.get(SCOPE_DATA, 0), counts.get(SCOPE_GPT, 0),
+             counts.get(SCOPE_DEVICE, 0)))
     print("  total bytes  : %s" % human_bytes(total))
     print("  failures     : %s" % (", ".join(manifest.get("failures") or []) or "none"))
     print("  LUN totals   :")
@@ -1412,8 +1466,8 @@ def cmd_doctor(args):
     if os.path.isfile(plan_path):
         try:
             plan = load_json(plan_path)
-            print("  plan        : OK (%d critical partitions; devinfo opt-in)"
-                  % len(plan["partitions"]))
+            print("  plan        : OK (%d critical partitions; "
+                  "devinfo/userdata opt-in)" % len(plan["partitions"]))
         except Exception as err:  # pylint: disable=broad-except
             print("  plan        : BAD (%s)" % err)
             ok = False
@@ -1493,12 +1547,13 @@ def build_parser():
                "  opd2403.py doctor\n"
                "  opd2403.py backup --dry-run\n"
                "  opd2403.py backup                  # critical (default)\n"
-               "  opd2403.py backup --full           # userspace too\n"
+               "  opd2403.py backup --full           # system, no userdata\n"
                "  opd2403.py backup --dinfo           # include devinfo\n"
+               "  opd2403.py backup --userdata        # include user data\n"
                "  opd2403.py verify\n"
                "  opd2403.py restore --dry-run\n"
                "  opd2403.py restore --yes           # critical (default)\n"
-               "  opd2403.py restore --yes --full    # userspace too\n"
+               "  opd2403.py restore --yes --full    # system, no userdata\n"
                "  opd2403.py restore --yes --with-gpt\n"
                "  opd2403.py erase-userdata --yes\n"
                "\nPut the three leaked OPPO files in ./loader and the backup in "
@@ -1511,8 +1566,8 @@ def build_parser():
     p = sub.add_parser("backup", parents=[common],
                        help="read critical or full device partitions",
                        description="Read boot-critical partitions by default. "
-                                   "Use --full for every GPT partition including "
-                                   "super and userdata. Read-only: never programs "
+                                   "Use --full for every GPT partition except "
+                                   "userdata. Read-only: never programs "
                                    "or erases.")
     group = p.add_mutually_exclusive_group()
     group.add_argument("--critical", dest="mode", action="store_const",
@@ -1520,10 +1575,12 @@ def build_parser():
                        help="bootloader/firmware/calibration only (default)")
     group.add_argument("--full", dest="mode", action="store_const",
                        const="full",
-                       help="every live GPT partition, including userspace "
-                            "(super, userdata, rawdump, logdump)")
+                       help="every live GPT partition except userdata "
+                            "(super, rawdump, logdump, ...)")
     p.add_argument("--dinfo", action="store_true",
                    help="include the devinfo partition (excluded by default)")
+    p.add_argument("--userdata", action="store_true",
+                   help="include userdata (excluded by default)")
     p.add_argument("--dry-run", action="store_true",
                    help="print the plan without connecting")
     p.add_argument("--only", default="",
@@ -1538,7 +1595,7 @@ def build_parser():
                        help="write a backup back to the tablet",
                        description="Write the backup in --backup-dir. Requires "
                                    "--yes. Critical is the default; use --full "
-                                   "to also restore userspace partitions.")
+                                   "to also restore system userspace partitions.")
     p.add_argument("--yes", action="store_true", help="really write to the device")
     group = p.add_mutually_exclusive_group()
     group.add_argument("--critical", dest="mode", action="store_const",
@@ -1547,9 +1604,11 @@ def build_parser():
                             "(default)")
     group.add_argument("--full", dest="mode", action="store_const",
                        const="full",
-                       help="restore every entry, including super and userdata")
+                       help="restore every entry except userdata and devinfo")
     p.add_argument("--dinfo", action="store_true",
                    help="also restore devinfo (excluded by default)")
+    p.add_argument("--userdata", action="store_true",
+                   help="also restore userdata (excluded by default)")
     p.add_argument("--with-gpt", action="store_true",
                    help="rewrite the primary and backup GPT first")
     p.add_argument("--only", default="",

@@ -13,12 +13,13 @@ backup/
 ```
 
 `opd2403.py backup` creates a **critical** backup by default. Add `--full` to
-include userspace partitions such as `super`, `userdata`, `rawdump` and
-`logdump`; this can be about 234 GiB. `devinfo` is excluded unless `--dinfo`.
+include system userspace partitions such as `super`, `rawdump` and `logdump`;
+this is about 19 GiB. `userdata` and `devinfo` are excluded unless `--userdata`
+or `--dinfo` is passed.
 
 `opd2403.py restore` reads `manifest.json` and `images/` from here. It restores
-the critical scope by default; pass `--full` to restore userspace entries and
-`--dinfo` to include `devinfo`.
+the critical scope by default; pass `--full` to restore system userspace entries,
+and `--userdata` / `--dinfo` to include those opt-in partitions.
 
 Do not edit the manifest. The images contain device-unique key material; keep
 this directory private.
