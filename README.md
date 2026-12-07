@@ -3,9 +3,15 @@
 A single, self-contained backup/restore workflow for the **OnePlus Pad 2
 (OPD2403, `caihong`, SM8650)** over Qualcomm EDL (USB `05c6:9008`).
 
-It backs up only the **boot-critical** partitions, both A/B slots, the bootloader
-chain, firmware and the device-unique calibration/identity areas. It does **not**
-back up `super`, `userdata`, `rawdump`, `logdump` or alignment padding.
+By default it backs up only the **boot-critical** partitions, both A/B slots, the
+bootloader chain, firmware and the device-unique calibration/identity areas.
+Use `--full` to also back up every userspace partition (`super`, `userdata`,
+`rawdump`, `logdump`, `last_parti`, alignment partitions and anything else in
+the live GPT).
+
+The `devinfo` partition is **never** included automatically. It is excluded
+from both critical and full backups and from restores unless you pass `--dinfo`
+explicitly.
 
 The toolkit uses a **normal, unmodified [bkerler/edl](https://github.com/bkerler/edl)
 checkout**. It never edits `edl.py`, `api.py`, `firehose.py` or any other EDL
@@ -98,17 +104,25 @@ Qualcomm udev rule; the EDL project ships `Drivers/51-edl.rules`.
 ## Backup
 
 ```bash
+# critical backup (default): bootloader, firmware and calibration only
+./.venv/bin/python opd2403.py backup
+
+# full device backup: everything in the live GPT, including super and userdata
+./.venv/bin/python opd2403.py backup --full
+
+# include the otherwise-excluded devinfo partition
+./.venv/bin/python opd2403.py backup --dinfo
+
 # show the plan without connecting
 ./.venv/bin/python opd2403.py backup --dry-run
-
-# full backup (read-only)
-./.venv/bin/python opd2403.py backup
+./.venv/bin/python opd2403.py backup --full --dry-run
 
 # resume a partial backup (default); re-dump everything with:
 ./.venv/bin/python opd2403.py backup --no-resume
 
 # only a few partitions (GPT is always included)
 ./.venv/bin/python opd2403.py backup --only boot_a,init_boot_a,xbl_a
+./.venv/bin/python opd2403.py backup --full --only super,userdata
 ```
 
 What it does:
@@ -118,15 +132,34 @@ What it does:
 3. Compares it with `partition_plan.json`. On a mismatch it aborts unless
    `--force` is given.
 4. Dumps the primary GPT and the five-sector backup GPT for every LUN.
-5. Dumps the 128 boot-critical partitions.
-6. Writes `backup/manifest.json`, `backup/manifest.sha256` and
+5. **`--critical`** dumps the 127 boot-critical partitions (the previous 128
+   minus `devinfo`).
+6. **`--full`** dumps every partition in the live GPT: the critical set plus
+   `super`, `userdata`, `rawdump`, `logdump`, `last_parti`,
+   `ALIGN_TO_128K_*` and any other entry. This is roughly 234 GiB on an OPD2403,
+   because userdata is backed up raw.
+7. Writes `backup/manifest.json`, `backup/manifest.sha256` and
    `backup/gpt_live.txt`.
 
 `backup` is strictly read-only: it never calls `program`, `erase` or `reset`.
 
+Full backups need enough free space before they start. The script aborts if the
+estimated missing bytes exceed the free space on the backup filesystem; pass
+`--force` only if you know what you are doing.
+
 The live LUN0 on this unit is larger than the stock OTA image. The backup
 therefore uses the **live** GPT offsets and stores the live GPT bytes. The
 manifest is the authoritative restore map, not the stock OTA.
+
+`devinfo` is special: it is removed from the critical plan, skipped in full
+mode, and only added when `--dinfo` is present. The manifest records every
+entry's scope (`critical`, `user`, `device` or `gpt`) so restore can separate
+them again.
+
+Userspace reads (`super`, `userdata`) go through the same VIP fallback logic as
+the rest of the tool. If the target refuses a range, that partition is listed
+in `failures` and the rest of the backup continues; the manifest is still
+written so you can see exactly what succeeded.
 
 ---
 
@@ -153,30 +186,56 @@ sha256sum -c manifest.sha256
 ## Restore
 
 ```bash
-# show the plan
+# show the plan (critical is the default)
 ./.venv/bin/python opd2403.py restore --dry-run
 
-# restore all partitions, keep the existing GPT
+# restore the critical partitions, keep the existing GPT
 ./.venv/bin/python opd2403.py restore --yes
+
+# restore every entry from a full backup, including super and userdata
+./.venv/bin/python opd2403.py restore --yes --full
 
 # restore and rewrite the primary + backup GPT first
 ./.venv/bin/python opd2403.py restore --yes --with-gpt
 
-# restore a few partitions
+# restore a few partitions (overrides the mode)
 ./.venv/bin/python opd2403.py restore --yes --only boot_a,init_boot_a
 
-# write, read back, compare sha256, then reset
+# also restore devinfo (only if the backup contains it)
+./.venv/bin/python opd2403.py restore --yes --dinfo
+
+# write, read back in chunks, compare sha256, then reset
 ./.venv/bin/python opd2403.py restore --yes --verify --reset
 ```
+
+Restore modes:
+
+* **`--critical` (default)** restores only entries with scope `critical`.
+  Userspace partitions in a full backup are ignored.
+* **`--full`** restores every partition in the manifest except `devinfo`.
+  On a full backup this overwrites `userdata` and `super`.
+* **`--only`** selects exact labels and overrides the mode.
 
 Safety checks before anything is written:
 
 * every file must exist and have the recorded size;
 * the connected chip serial must match `manifest.json` (unless `--force`);
-* the live GPT must match the backup's layout (unless `--force` or `--with-gpt`);
+* the live GPT must match the backup's layout for the entries being written
+  (unless `--force` or `--with-gpt`);
 * `--yes` is required.
 
 Write order is bootloader LUN1/LUN2, then LUN3, LUN4, LUN0 and LUN5.
+
+### `devinfo` is opt-in only
+
+`devinfo` is filtered out of restore even when the manifest contains it. It is
+only written when `--dinfo` is passed. This prevents a routine restore from
+silently changing the bootloader unlock/device-state information. If you ask
+for it explicitly (`--dinfo` or `--only devinfo --dinfo`), the normal write
+permission checks still apply.
+
+Do not restore `devinfo` from a backup taken before an unlock/lock state change
+unless reverting that state is exactly what you want.
 
 ### `ocdt` is write-protected
 
@@ -234,6 +293,7 @@ Consequences on this unit:
 | `oplusreserve2` | `r:0`, `w:1` | readable via fallback label; writable |
 | `oplusreserve3` | `r:0`, `w:1` | readable via fallback label; writable |
 | `ocdt` | `w:0`, `r:1` | readable; restore keeps the factory copy |
+| `devinfo` | excluded from the toolkit by default | only read/written with `--dinfo` |
 | `DRIVER` | digest LUN5 offset differs | read/written via covering labels |
 | `oplusreserve4` | not in digest | all-zero on this unit |
 
@@ -248,6 +308,10 @@ Pass `--edl-dir /path/to/edl`, or set `EDL_DIR`.
 
 **`loader files are missing`**  
 Put the three files in `loader/` (or pass `--loader-dir`).
+
+**`not enough free space`**  
+A full backup is about 234 GiB. Point `--backup-dir` at a larger disk or free
+space first. `--force` bypasses the check but a truncated backup is useless.
 
 **`EDL connect failed`**  
 Check the cable, the udev rule, and that the tablet is in EDL mode. `doctor`
@@ -293,12 +357,24 @@ of `edlclient/Library/firehose.py`; see `LICENSE` and the header of that file.
 
 ## Scope of the backup
 
-* 128 partitions across LUN0-LUN5, both A and B slots
+**Critical (default)**
+
+* 127 partitions across LUN0-LUN5, both A and B slots
 * 12 GPT regions (primary + backup for each LUN)
 * ~3.92 GiB of raw data
+* `devinfo` excluded unless `--dinfo`
 
-Excluded by design: `super`, `userdata`, `rawdump`, `logdump`, alignment
-padding and `last_parti`.
+**Full (`--full`)**
 
-The images contain device-unique key material (`persist`, `devinfo`, modem
-calibration, etc.). Treat the backup as private.
+* every partition in the live GPT, including `super`, `userdata`, `rawdump`,
+  `logdump`, `last_parti` and `ALIGN_TO_128K_*`
+* 12 GPT regions
+* roughly 234 GiB on an OPD2403; the exact size comes from the live GPT
+* `devinfo` still excluded unless `--dinfo`
+
+The critical backup deliberately excludes `super`, `userdata`, `rawdump`,
+`logdump`, `last_parti`, alignment partitions and `devinfo`. The full backup
+includes all of those except `devinfo`.
+
+The images contain device-unique key material (`persist`, modem calibration,
+etc.). Treat every backup as private.

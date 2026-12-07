@@ -1493,14 +1493,6 @@
     },
     {
       "lun": 4,
-      "label": "devinfo",
-      "start": 816840,
-      "sectors": 1,
-      "bytes": 4096,
-      "file": "lun4/devinfo.bin"
-    },
-    {
-      "lun": 4,
       "label": "dip",
       "start": 816841,
       "sectors": 256,

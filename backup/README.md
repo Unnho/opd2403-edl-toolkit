@@ -4,7 +4,7 @@
 
 ```
 backup/
-  manifest.json      authoritative entry list (lun, start, sectors, sha256)
+  manifest.json      authoritative entry list (lun, start, sectors, sha256, scope)
   manifest.sha256    `sha256sum -c` compatible list
   gpt_live.txt       human-readable live GPT
   images/lun0/...    raw partition and GPT images
@@ -12,7 +12,13 @@ backup/
   ...
 ```
 
-`opd2403.py restore` reads `manifest.json` and `images/` from here.
+`opd2403.py backup` creates a **critical** backup by default. Add `--full` to
+include userspace partitions such as `super`, `userdata`, `rawdump` and
+`logdump`; this can be about 234 GiB. `devinfo` is excluded unless `--dinfo`.
+
+`opd2403.py restore` reads `manifest.json` and `images/` from here. It restores
+the critical scope by default; pass `--full` to restore userspace entries and
+`--dinfo` to include `devinfo`.
 
 Do not edit the manifest. The images contain device-unique key material; keep
 this directory private.
