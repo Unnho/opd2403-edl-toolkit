@@ -21,6 +21,15 @@ or `--dinfo` is passed.
 the critical scope by default; pass `--full` to restore system userspace entries,
 and `--userdata` / `--dinfo` to include those opt-in partitions.
 
+Verify the directory offline with:
+
+```bash
+../opd2403.py verify --deep
+```
+
+That re-reads every image and checks its size, SHA-256, both GPT copies and
+its content signature. A healthy backup ends with `RESULT : OK`.
+
 Do not edit the manifest. The images contain device-unique key material; keep
 this directory private.
 

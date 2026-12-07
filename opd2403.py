@@ -9,7 +9,8 @@ One command for the whole lifecycle of a boot-critical or full backup:
                   every partition on the device (--full)
   restore         write a backup back to the same device
   erase-userdata  erase userdata (and optionally metadata)
-  verify          verify the backup files offline (sha256)
+  verify          verify the backup files offline (sha256; --deep adds
+                  GPT CRC/layout and image-content checks)
   info            show what is in a backup
   doctor          check the local EDL checkout, loader files and USB state
 
@@ -35,17 +36,19 @@ Run `opd2403.py --help` or `opd2403.py <command> --help` for details.
 from __future__ import annotations
 
 import argparse
+import binascii
 import builtins
 import hashlib
 import json
 import os
 import re
 import shutil
+import struct
 import sys
 import time
 import types
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 SECTOR = 4096
 
 DEVINFO_LABEL = "devinfo"
@@ -1336,6 +1339,301 @@ def cmd_erase_userdata(args):
 
 
 # ---------------------------------------------------------------------------
+# offline deep checks
+# ---------------------------------------------------------------------------
+
+GPT_MAGIC = b"EFI PART"
+
+
+def _parse_gpt_image(path):
+    """Parse one gpt_mainN.bin/gpt_backupN.bin file.
+
+    Returns the header fields and the partition list.  Both the header CRC and
+    the entry-array CRC are verified, and the entry array is located by its
+    CRC instead of by a fixed offset (the primary and backup layouts differ).
+    """
+    with open(path, "rb") as src:
+        data = src.read()
+    pos = data.find(GPT_MAGIC)
+    if pos < 0:
+        raise ValueError("no EFI PART signature")
+    if pos + 92 > len(data):
+        raise ValueError("truncated GPT header")
+    revision, header_size, header_crc = struct.unpack_from("<III", data,
+                                                            pos + 8)
+    if revision != 0x00010000:
+        raise ValueError("unexpected GPT revision 0x%08x" % revision)
+    if header_size < 92 or header_size > 4096 or pos + header_size > len(data):
+        raise ValueError("bad GPT header size %d" % header_size)
+    header_crc_calc = binascii.crc32(
+        data[pos:pos + 16] + b"\x00\x00\x00\x00"
+        + data[pos + 20:pos + header_size]) & 0xFFFFFFFF
+    if header_crc_calc != header_crc:
+        raise ValueError("header CRC mismatch")
+    current_lba, backup_lba, first_usable, last_usable = struct.unpack_from(
+        "<QQQQ", data, pos + 24)
+    entries_lba, = struct.unpack_from("<Q", data, pos + 72)
+    num_entries, entry_size, entries_crc = struct.unpack_from(
+        "<III", data, pos + 80)
+    if entry_size < 128 or entry_size % 8 or not 1 <= num_entries <= 4096:
+        raise ValueError("bad GPT entry geometry")
+    entry_len = num_entries * entry_size
+    entries_off = None
+    for candidate in (pos + SECTOR, pos - entry_len, 0, SECTOR):
+        if 0 <= candidate <= len(data) - entry_len:
+            got = binascii.crc32(
+                data[candidate:candidate + entry_len]) & 0xFFFFFFFF
+            if got == entries_crc:
+                entries_off = candidate
+                break
+    if entries_off is None:
+        raise ValueError("entry array CRC mismatch")
+    parts = []
+    for index in range(num_entries):
+        entry = data[entries_off + index * entry_size:
+                     entries_off + (index + 1) * entry_size]
+        if entry[:16] == b"\x00" * 16:
+            continue
+        start, end = struct.unpack_from("<QQ", entry, 32)
+        name = entry[56:128].decode("utf-16-le", "replace").split("\x00")[0]
+        parts.append((name, start, end - start + 1))
+    return {
+        "current_lba": current_lba,
+        "backup_lba": backup_lba,
+        "first_usable": first_usable,
+        "last_usable": last_usable,
+        "entries_lba": entries_lba,
+        "num_entries": num_entries,
+        "entry_size": entry_size,
+        "parts": parts,
+    }
+
+
+def _image_tags(path):
+    """Recognise the content of a partition image from its first 64 KiB."""
+    with open(path, "rb") as src:
+        head = src.read(64 * 1024)
+    tags = set()
+    if not head.strip(b"\x00"):
+        tags.add("zeros")
+    if head[:4] == b"\x7fELF":
+        tags.add("elf")
+    if head[:8] == b"ANDROID!":
+        tags.add("android_boot")
+    if head[:8] == b"VNDRBOOT":
+        tags.add("vendor_boot")
+    if head[:4] in (b"AVB0", b"AVBf"):
+        tags.add("avb")
+    if head[:4] in (b"DTBO", b"\xd7\xb7\xab\x1e"):
+        tags.add("dtbo")
+    if head[:4] in (b"TDCO", b"OCDT"):
+        tags.add("ocdt")
+    if b"gDla" in head[4096:8192] or b"LP_METADATA" in head:
+        tags.add("super")
+    if head[1080:1082] == b"\x53\xef":
+        tags.add("ext4")
+    if head[1024:1028] == b"\x10\x20\xf5\xf2":
+        tags.add("f2fs")
+    if (head[3:11] in (b"MSDOS5.0", b"MSWIN4.1", b"BSD4.4  ")
+            or head[54:57] == b"FAT" or head[82:90] == b"FAT32   "):
+        tags.add("fat")
+    if head[:4] == b"DDPH" or b"SPLASH" in head[:256]:
+        tags.add("splash")
+    if b"PTBL" in head[:256]:
+        tags.add("qweslic")
+    if head[:4] == b"IMTL":
+        tags.add("imtl")
+    if b"PHOENIX" in head[:256]:
+        tags.add("phoenix")
+    if b"OEM~~OEM" in head[:256]:
+        tags.add("oemst")
+    if b"versionrelease" in head[:256]:
+        tags.add("cdt_version")
+    return tags
+
+
+def _expected_tags(label):
+    """Magic bytes a healthy image for this label must contain."""
+    if label.startswith("xbl_sc_"):
+        return set()
+    if re.match(r"^(xbl|abl|aop|aop_config|tz|hyp|uefi|uefisecapp|"
+                r"keymaster|devcfg|qupfw|imagefv|shrm|cpucp|cpucp_dtb|"
+                r"featenabler|oplus_sec|xbl_ramdump|secdata|storsec)(_|$)",
+                label):
+        return {"elf"}
+    if label in ("apdp", "apdpb"):
+        return {"elf"}
+    if label.startswith(("boot_", "init_boot_", "recovery_")):
+        return {"android_boot"}
+    if label.startswith("vendor_boot"):
+        return {"vendor_boot"}
+    if label.startswith("vbmeta"):
+        return {"avb"}
+    if label.startswith("dtbo"):
+        return {"dtbo"}
+    if label == "super":
+        return {"super"}
+    if label.startswith(("modem", "bluetooth")):
+        return {"fat"}
+    if label in ("qmcs", "spunvm"):
+        return {"fat"}
+    if label in ("persist", "metadata", "dsp_a", "dsp_b"):
+        return {"ext4", "f2fs"}
+    if label == "logfs":
+        return {"fat", "ext4", "f2fs"}
+    if label == "ocdt":
+        return {"ocdt"}
+    return set()
+
+
+def _primary_tag(tags):
+    for tag in ("elf", "android_boot", "vendor_boot", "avb", "dtbo", "super",
+                "ext4", "f2fs", "fat", "ocdt", "splash", "qweslic", "imtl",
+                "phoenix", "oemst", "cdt_version"):
+        if tag in tags:
+            return tag
+    return "zeros" if "zeros" in tags else "unknown"
+
+
+def deep_verify(manifest, images, check_entries=None):
+    """Check GPT CRCs/layout and the content signature of every image.
+
+    This complements the sha256 check: a file can match its manifest hash and
+    still contain the wrong kind of data (for example, a truncated read that
+    happened to be hashed).  The checks here are structural and deliberately
+    conservative: only well-known partition types must have a known magic.
+    """
+    if check_entries is None:
+        check_entries = manifest["entries"]
+    problems = []
+    notes = []
+    by_key = {(int(entry["lun"]), entry["label"]): entry
+              for entry in manifest["entries"]}
+    gpt_full = {str(lun): {part["name"]: part for part in parts}
+                for lun, parts in manifest.get("gpt_full", {}).items()}
+    totals = manifest.get("totalsectors", {})
+
+    if manifest.get("failures"):
+        problems.append("manifest records failed reads: %s"
+                        % ", ".join(manifest["failures"]))
+    has_userdata = any(entry["label"] == USERDATA_LABEL
+                       for entry in manifest["entries"])
+    has_devinfo = any(entry["label"] == DEVINFO_LABEL
+                      for entry in manifest["entries"])
+    if "includes_userdata" in manifest:
+        if manifest["includes_userdata"] and not has_userdata:
+            problems.append("manifest says userdata is included but has no "
+                            "entry")
+        if not manifest["includes_userdata"] and has_userdata:
+            problems.append("userdata entry present without includes_userdata")
+    if "includes_devinfo" in manifest:
+        if manifest["includes_devinfo"] and not has_devinfo:
+            problems.append("manifest says devinfo is included but has no "
+                            "entry")
+        if not manifest["includes_devinfo"] and has_devinfo:
+            problems.append("devinfo entry present without includes_devinfo")
+
+    gpt_ok = 0
+    gpt_total = 0
+    for lun_s in sorted(gpt_full, key=int):
+        lun = int(lun_s)
+        gpt_total += 1
+        main_entry = by_key.get((lun, "gpt_main%d" % lun))
+        backup_entry = by_key.get((lun, "gpt_backup%d" % lun))
+        if not main_entry or not backup_entry:
+            problems.append("LUN%d: missing GPT image in manifest" % lun)
+            continue
+        try:
+            main = _parse_gpt_image(os.path.join(images, main_entry["file"]))
+            backup = _parse_gpt_image(os.path.join(images,
+                                                   backup_entry["file"]))
+        except Exception as err:  # pylint: disable=broad-except
+            problems.append("LUN%d: %s" % (lun, err))
+            continue
+        expected_backup = None
+        if str(lun) in totals:
+            expected_backup = int(totals[str(lun)]) - 1
+        if main["current_lba"] != 1:
+            problems.append("LUN%d: primary GPT current LBA is not 1" % lun)
+        if backup["backup_lba"] != 1:
+            problems.append("LUN%d: backup GPT alternate LBA is not 1" % lun)
+        if expected_backup is not None:
+            if main["backup_lba"] != expected_backup:
+                problems.append("LUN%d: primary GPT backup LBA is wrong" % lun)
+            if backup["current_lba"] != expected_backup:
+                problems.append("LUN%d: backup GPT current LBA is wrong" % lun)
+        main_parts = sorted(main["parts"])
+        backup_parts = sorted(backup["parts"])
+        if main_parts != backup_parts:
+            problems.append("LUN%d: primary and backup GPT entries differ" % lun)
+            continue
+        gpt_ok += 1
+
+        plan = gpt_full[lun_s]
+        seen = set()
+        for name, start, sectors in main_parts:
+            seen.add(name)
+            expected = plan.get(name)
+            if expected is None:
+                problems.append("LUN%d: live GPT has unknown partition %s"
+                                % (lun, name))
+                continue
+            if int(expected["start"]) != start:
+                problems.append("LUN%d %s: GPT start %d != plan %d"
+                                % (lun, name, start, expected["start"]))
+            if int(expected["sectors"]) and int(expected["sectors"]) != sectors:
+                problems.append("LUN%d %s: GPT sectors %d != plan %d"
+                                % (lun, name, sectors, expected["sectors"]))
+        for name, expected in plan.items():
+            if int(expected["sectors"]) and name not in seen:
+                problems.append("LUN%d: plan partition %s missing from GPT"
+                                % (lun, name))
+
+    counts = {}
+    for entry in check_entries:
+        if entry.get("kind") != "partition":
+            continue
+        label = entry["label"]
+        path = os.path.join(images, entry["file"])
+        if not os.path.isfile(path):
+            continue  # the sha256 pass already reports this
+        if os.path.getsize(path) != int(entry["bytes"]):
+            continue
+        tags = _image_tags(path)
+        primary = _primary_tag(tags)
+        counts[primary] = counts.get(primary, 0) + 1
+        expected = _expected_tags(label)
+        if expected and not tags.intersection(expected):
+            problems.append("%s: content looks like %s, expected %s"
+                            % (label, primary, "/".join(sorted(expected))))
+        if "zeros" in tags and label in ("frp", "dinfo", "toolsfv",
+                                         "oplusreserve2"):
+            notes.append("%s is all zero (may be normal on some units)"
+                         % label)
+        plan = gpt_full.get(str(entry["lun"]), {}).get(label)
+        if plan:
+            if int(plan["start"]) != int(entry["start"]):
+                problems.append("%s: image start %d != plan %d"
+                                % (label, entry["start"], plan["start"]))
+            if (int(plan["sectors"])
+                    and int(plan["sectors"]) != int(entry["sectors"])):
+                problems.append("%s: image sectors %d != plan %d"
+                                % (label, entry["sectors"], plan["sectors"]))
+        if int(entry["sectors"]) * SECTOR != int(entry["bytes"]):
+            problems.append("%s: bytes != sectors * %d" % (label, SECTOR))
+
+    print("\nContent checks (--deep):")
+    print("  GPT    : %d/%d primary+backup pairs agree, CRCs OK"
+          % (gpt_ok, gpt_total))
+    print("  images : %s"
+          % ", ".join("%d %s" % (counts[tag], tag)
+                      for tag in sorted(counts)))
+    for note in notes:
+        print("  note   : %s" % note)
+    return problems
+
+
+# ---------------------------------------------------------------------------
 # offline commands
 # ---------------------------------------------------------------------------
 
@@ -1374,6 +1672,10 @@ def cmd_verify(args):
             print("  MISMATCH %s" % entry["label"])
         elif index % 16 == 0 or index == len(entries):
             print("  ok %d/%d" % (index, len(entries)))
+
+    if getattr(args, "deep", False):
+        bad.extend("deep: " + problem
+                   for problem in deep_verify(manifest, images, entries))
 
     print("\nBackup: %s" % backup_dir)
     print("  files  : %d" % len(entries))
@@ -1640,6 +1942,8 @@ def build_parser():
                        description="Verify every file listed in manifest.json.")
     p.add_argument("--only", default="", help="comma separated labels")
     p.add_argument("--quick", action="store_true", help="check sizes only")
+    p.add_argument("--deep", action="store_true",
+                   help="also check GPT CRCs and image signatures")
     p.set_defaults(func=cmd_verify)
 
     p = sub.add_parser("info", parents=[common],

@@ -17,6 +17,11 @@ explicitly.
 The full system backup (without userdata) is roughly 19 GiB. Adding `--userdata`
 makes it roughly 254 GiB because userdata is read raw.
 
+Every backup is hashed into `manifest.json` as it is written. `verify --deep`
+re-reads all of it offline and checks sizes, SHA-256, both GPT copies and the
+content signatures, so you can prove the files are intact before relying on
+them.
+
 The toolkit uses a **normal, unmodified [bkerler/edl](https://github.com/bkerler/edl)
 checkout**. It never edits `edl.py`, `api.py`, `firehose.py` or any other EDL
 file. The OPPO/OnePlus `EnableVip` handshake is installed **at runtime** from
@@ -148,6 +153,12 @@ What it does:
    Add `--userdata` if you really want the raw user data as well.
 7. Writes `backup/manifest.json`, `backup/manifest.sha256` and
    `backup/gpt_live.txt`.
+8. Hashes every image while writing it. After the backup finishes, re-read it
+   from disk and prove it is intact:
+
+   ```bash
+   ./.venv/bin/python opd2403.py verify --deep
+   ```
 
 `backup` is strictly read-only: it never calls `program`, `erase` or `reset`.
 
@@ -175,20 +186,53 @@ continues; the manifest is still written so you can see exactly what succeeded.
 ## Verify
 
 ```bash
-./.venv/bin/python opd2403.py verify
+# full check: size + sha256 + GPT CRCs + image signatures (recommended)
+./.venv/bin/python opd2403.py verify --deep
+
+# fast size-only check (useful for a huge userdata backup)
 ./.venv/bin/python opd2403.py verify --quick
+
+# check a subset
+./.venv/bin/python opd2403.py verify --deep --only boot_a,vbmeta_a
+
+# summary of the manifest
 ./.venv/bin/python opd2403.py info
 ```
 
-`verify` checks every file in `manifest.json` against its recorded size and
-sha256. It does not need the tablet.
+`verify` reads every image listed in `manifest.json` back from disk and checks
+its exact byte size and SHA-256. It does not need the tablet.
 
-You can also use the standard tool:
+`--deep` adds structural checks:
+
+* all six primary GPTs and all six backup GPTs parse, their header and
+  entry-array CRCs are valid, and the primary and backup entries agree;
+* every GPT partition's start sector and size match `manifest.json`;
+* bootloader and firmware images still have their expected signature (`ELF`,
+  `ANDROID!`, `VNDRBOOT`, `AVB0`, DTBO magic, LP metadata for `super`,
+  ext4/f2fs/FAT filesystem magic, and so on);
+* `manifest.json` does not claim a failed read and does not contain
+  `userdata` or `devinfo` without the matching opt-in flag.
+
+A healthy backup ends with `RESULT : OK`. Any mismatch prints the affected
+partition and exits non-zero. The same hashes are in `manifest.sha256`, so the
+standard tool works too:
 
 ```bash
 cd backup
 sha256sum -c manifest.sha256
 ```
+
+**Why this matters:** `backup` hashes each file as it is written, but a hash
+alone only proves that the file did not change after it was created. `--deep`
+also proves that a boot image is really an Android boot image, that `super`
+contains dynamic-partition metadata, that the modem image is a real FAT
+filesystem, and that both copies of the GPT describe the same layout. A backup
+that passes `verify --deep` is a sector-exact copy of what the tablet returned,
+not a collection of truncated or empty files.
+
+If `info` reports `failures`, the backup is incomplete: those partitions could
+not be read. Reconnect the tablet, free space if needed, and run `backup` again
+(use `--no-resume` to re-read everything).
 
 ---
 
