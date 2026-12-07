@@ -71,22 +71,48 @@ also does **not** contain a backup. Run `backup` on your own tablet to create
 
 ## Requirements
 
-* Linux (tested on arm64; the bundled x86-64 `fastpwn` is not used)
+* Linux (tested on arm64) or macOS (Apple Silicon and Intel)
 * Python 3.10+
 * `pyusb`, `pyserial`, `docopt`, `lxml`, `pycryptodome`, `pycryptodomex`,
   `colorama`, `capstone`, `keystone-engine`, `pylzma`, `requests`, `passlib`,
-  `Exscript`, `paramiko`
+  `Exscript`, `paramiko` (`keystone-engine` is optional and unavailable as an
+  Apple Silicon wheel)
 * A clone of `bkerler/edl` (tested at commit `2ce7cf2`)
 * The tablet in EDL mode
 
+Windows is not a supported host in this release. The bundled x86-64 `fastpwn`
+is not used anywhere.
+
 ### Setup
+
+The included script installs everything and works on Linux and macOS:
+
+```bash
+./setup.sh
+```
+
+It checks for Python 3.10+, clones the EDL checkout, installs the dependencies
+into `./.venv`, and prints the exact commands to run next.
+
+On macOS, install `libusb` first:
+
+```bash
+brew install libusb git
+```
+
+If you prefer to do it by hand:
 
 ```bash
 git clone https://github.com/bkerler/edl.git edl
+git -C edl submodule update --init --recursive
 python3 -m venv .venv
 ./.venv/bin/pip install -U pip wheel
 ./.venv/bin/pip install -r edl/requirements.txt
 ```
+
+On Apple Silicon the last command may fail while building `keystone-engine`;
+remove that line from a copy of `requirements.txt` and retry. It is optional
+and the backup/restore commands do not use it.
 
 Then put the three files in `loader/` and run:
 
@@ -94,11 +120,32 @@ Then put the three files in `loader/` and run:
 ./.venv/bin/python opd2403.py doctor
 ```
 
+`doctor` prints the platform, the EDL checkout, the loader files, the backup
+state and whether `05c6:9008` is visible.
+
 If you already have an EDL virtualenv, just use its Python and pass
 `--edl-dir /path/to/edl`.
 
 The script also works when `edlclient` is not installed: it inserts the
-`--edl-dir` path at the front of `sys.path`.
+`--edl-dir` path at the front of `sys.path`. Besides `--edl-dir`, it looks at
+`$EDL_DIR`, `./edl`, `~/edl` and the directory it was started from.
+
+### macOS notes
+
+* `brew install libusb` is required; `pyusb` uses it for USB access.
+* No udev rules are needed. If the tablet is not found, check the cable, close
+  any program that may have claimed the device, and run `doctor` again.
+* If you downloaded the release ZIP, clear the quarantine flag once:
+
+  ```bash
+  xattr -dr com.apple.quarantine /path/to/OPD2403_Toolkit_*
+  ```
+
+* Python 3.12 or 3.11 gives the broadest wheel coverage. If a dependency has
+  no wheel for the newest Python, run `PYTHON=python3.12 ./setup.sh`.
+* `keystone-engine` has no Apple Silicon wheel and is optional upstream. The
+  setup script skips it on arm64, because backup, restore and verify never use
+  it. On x86_64 macOS it is installed normally.
 
 ---
 
@@ -110,7 +157,8 @@ The script also works when `edlclient` is not installed: it inserts the
 4. The tablet appears as `05c6:9008`.
 
 `doctor` prints whether the device is visible. On Linux you may need the usual
-Qualcomm udev rule; the EDL project ships `Drivers/51-edl.rules`.
+Qualcomm udev rule; the EDL project ships `Drivers/51-edl.rules`. On macOS you
+only need `libusb`: `brew install libusb`.
 
 ---
 
@@ -426,8 +474,13 @@ a larger disk or free space first. `--force` bypasses the check but a truncated
 backup is useless.
 
 **`EDL connect failed`**  
-Check the cable, the udev rule, and that the tablet is in EDL mode. `doctor`
-shows whether `05c6:9008` is visible.
+Check the cable and that the tablet is in EDL mode. `doctor` shows whether
+`05c6:9008` is visible and prints a platform-specific hint:
+
+* **Linux** — install the Qualcomm udev rule from `Drivers/51-edl.rules` and
+  add yourself to `plugdev`/`dialout`.
+* **macOS** — install `libusb` (`brew install libusb`) and close anything else
+  that may be using the device.
 
 **`VIP img authentication failed ... 0x40000b`**  
 This was a connect-timing bug in older local patches: the VIP banner had not

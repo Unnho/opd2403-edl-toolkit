@@ -44,6 +44,7 @@ import builtins
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import struct
@@ -51,7 +52,7 @@ import sys
 import time
 import types
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 SECTOR = 4096
 
 DEVINFO_LABEL = "devinfo"
@@ -163,14 +164,30 @@ def _find_edl_dir(explicit=None):
         explicit,
         os.environ.get("EDL_DIR"),
         os.path.join(HERE, "edl"),
-        "/root/edl",
+        os.path.expanduser("~/edl"),
         os.path.join(os.getcwd(), "edl"),
+        "/root/edl",
     ]
     for candidate in candidates:
         if candidate and os.path.isdir(os.path.join(candidate, "edlclient")):
             return os.path.abspath(candidate)
     die("could not find the EDL checkout. Pass --edl-dir /path/to/edl "
-        "(the directory that contains edlclient/ and edl.py).")
+        "(the directory that contains edlclient/ and edl.py), or run "
+        "./setup.sh once.")
+
+
+def usb_help():
+    """Platform-specific advice for a missing or inaccessible USB device."""
+    if sys.platform.startswith("darwin"):
+        return ("On macOS install libusb (brew install libusb), use a data "
+                "cable and make sure no other program is using the device. "
+                "No udev rules are needed.")
+    if sys.platform.startswith("win"):
+        return ("On Windows install the Qualcomm USB driver, use a data "
+                "cable and make sure no other program is using the device.")
+    return ("On Linux you may need the Qualcomm udev rule "
+            "(Drivers/51-edl.rules in the EDL checkout) and membership of "
+            "the plugdev/dialout group.")
 
 
 def load_edl(edl_dir=None):
@@ -302,8 +319,8 @@ def connect(args):
             api.deinit()
         except Exception:
             pass
-        die("EDL connect failed (status=%r). Check the cable, udev rules and "
-            "that the tablet is in EDL mode." % (status,))
+        die("EDL connect failed (status=%r). Check the cable and that the "
+            "tablet is in EDL mode. %s" % (status, usb_help()))
     return api
 
 
@@ -1967,6 +1984,7 @@ def cmd_doctor(args):
     ok = True
     print("OPD2403 toolkit %s" % VERSION)
     print("  python      : %s" % sys.version.split()[0])
+    print("  platform    : %s %s" % (platform.system(), platform.machine()))
     print("  script      : %s" % os.path.abspath(__file__))
 
     try:
@@ -2031,6 +2049,7 @@ def cmd_doctor(args):
             print("  USB device  : FOUND (%s:%s)" % (args.vid, args.pid))
     except Exception as err:  # pylint: disable=broad-except
         print("  USB device  : could not query (%s)" % err)
+        print("                %s" % usb_help())
 
     print("\nResult: %s" % ("OK" if ok else "PROBLEMS FOUND"))
     return 0 if ok else 1
@@ -2043,7 +2062,7 @@ def cmd_doctor(args):
 def add_common(parser):
     parser.add_argument("--edl-dir", default=None,
                         help="path to the unmodified bkerler/edl checkout "
-                             "(default: $EDL_DIR, ./edl, /root/edl)")
+                             "(default: $EDL_DIR, ./edl, ~/edl)")
     parser.add_argument("--loader-dir", default=DEFAULT_LOADER_DIR,
                         help="directory with the programmer, digest and signature "
                              "(default: %(default)s)")
