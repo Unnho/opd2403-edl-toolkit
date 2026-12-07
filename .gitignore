@@ -17,3 +17,6 @@ dist/
 *.zip
 *.log
 log.txt
+
+# Runtime state written by the EDL client (contains the device serial)
+edl_config.json
