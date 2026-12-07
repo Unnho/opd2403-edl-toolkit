@@ -146,6 +146,13 @@ The script also works when `edlclient` is not installed: it inserts the
 * `keystone-engine` has no Apple Silicon wheel and is optional upstream. The
   setup script skips it on arm64, because backup, restore and verify never use
   it. On x86_64 macOS it is installed normally.
+* A large read (`super` is about 14 GiB) can fail with `Input/Output Error`,
+  `Pipe error` or `No such device` if the port, cable or power drops. Use a
+  direct USB-C data port (no hub), keep the Mac awake with
+  `caffeinate -dimsu`, and rerun the same `backup --full` command: completed
+  images are skipped and failed ones are retried. To isolate one partition,
+  run `backup --full --only super`. Interrupted reads are written to `.part`
+  files and are never counted as complete.
 
 ---
 
