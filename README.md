@@ -54,9 +54,10 @@ loader/OPPO_8Gen3_Sign.bin
 ```
 
 `loader/` and `backup/` are the two directories you copy around. The repository
-ships them as placeholders. The release ZIP contains the toolkit and the three
-signed loader files; it does **not** contain a backup. Run `backup` on your own
-tablet to create `backup/images/`.
+and the release ZIP ship `loader/` as a placeholder only: the three signed
+loader files are **not** included, so put your own copies there. The release
+also does **not** contain a backup. Run `backup` on your own tablet to create
+`backup/images/`.
 
 ---
 

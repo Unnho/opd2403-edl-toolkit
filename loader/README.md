@@ -8,9 +8,9 @@ OPPO_8Gen3_Digest.elf                          signed VIP digest table
 OPPO_8Gen3_Sign.bin                            signature
 ```
 
-They are not committed to the repository (proprietary/leaked material). The
-release ZIP contains them so the toolkit works out of the box. No backup images
-are included in the release; run `backup` on your own tablet.
+They are not committed to the repository and are **not included in the release
+ZIP** (proprietary/leaked material). You must provide them yourself. No backup
+images are included in the release either; run `backup` on your own tablet.
 
 The script accepts different filenames with `--programmer`, `--digest` and
 `--sign`.
